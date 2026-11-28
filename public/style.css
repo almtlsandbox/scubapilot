@@ -424,3 +424,14 @@ button.stat-tile { text-align: left; font: inherit; cursor: pointer; width: 100%
 .rule-tag.needed { background: var(--info-bg); color: var(--info-text); border-color: var(--info-border); }
 .doc-not-needed > span:not(.rule-tag) { color: var(--text-light); }
 @media (max-width: 700px) { .dl-rule { margin-left: 0; } }
+
+/* ---------- Participation : abandon / non admissible (1.24) ---------- */
+.student-inactive .student-header strong { text-decoration: line-through; text-decoration-color: var(--faint); }
+.student-inactive .student-header { opacity: .75; }
+.part-badge { background: var(--neutral-bg); color: var(--neutral-text); border: 1px solid var(--neutral-border); }
+.participation-box { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px 4px; margin-bottom: 14px; background: var(--surface-2); }
+.participation-box.inactive { border-color: var(--neutral-border); background: var(--neutral-bg); }
+.participation-box .part-help { font-size: 12px; margin: 6px 0 4px; }
+.participation-box [hidden] { display: none !important; }
+.cert-chip.dropped { background: var(--neutral-bg); border-color: var(--neutral-border); color: var(--neutral-text); text-decoration: line-through; }
+.part-tag { margin-left: 6px; }

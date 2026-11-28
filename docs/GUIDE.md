@@ -1,6 +1,6 @@
 # ScubaPilot — Guide complet
 
-**Version 1.23 — Novembre 2026**
+**Version 1.24 — Novembre 2026**
 
 Ce guide accompagne l'utilisateur de l'installation jusqu'à l'utilisation quotidienne : suivi des cours, des étudiants et de leurs documents, communications, certification, facturation, sauvegarde et mises à jour.
 
@@ -261,6 +261,26 @@ Dépliez l'étudiant pour voir :
 - la section **Certification** ou **Transfert de dossier** (voir [section 8](#8-certification-et-transfert-de-dossier)) ;
 - le lien **fiche globale**.
 
+#### Abandon ou non admissible
+
+Un étudiant qui **abandonne** (y compris s'il ne s'est jamais présenté) ou qui **ne remplit pas les conditions** (médical refusé, âge, prérequis…) reste dans le cours, avec son historique. En haut de sa fiche, la zone **Participation au cours** propose :
+
+| Participation | Quand l'utiliser |
+|---|---|
+| **Actif** | cas normal (par défaut) |
+| **Non admissible** | conditions non remplies |
+| **Abandon** | a arrêté en cours de route, ou ne s'est pas présenté |
+
+Pour « Non admissible » et « Abandon », indiquez la **date** (aujourd'hui par défaut) et un **motif** libre, puis cliquez sur **Enregistrer**. L'étudiant :
+
+- reste listé, **en bas de la liste**, nom barré, avec un badge « ✕ Abandon · 28 nov. 2026 » (survolez-le pour voir le motif) ; l'onglet affiche « Étudiants (7 + 1 ✕) » ;
+- **ne compte plus** dans les pourcentages pré/post du cours ni dans les actions « À faire » (documents, certification, transfert, courriels) ; ce qui était déjà coché est conservé ;
+- **ne reçoit plus les courriels** du cours (ni dans l'email groupé ni dans « Un email par étudiant ») ;
+- est **retiré de la facture** : il passe à « — Non facturé — ». Pour le facturer quand même (par exemple pour la théorie déjà suivie), choisissez simplement un groupe pour lui dans la section 3 de la facture. Une facture **déjà soumise ou payée n'est jamais modifiée** : un message vous invite à la vérifier ;
+- apparaît dans une section **Non complétés** du rapport de fin de cours (participation, date, motif), et avec une pastille grise barrée dans le menu **Étudiants** (état « Abandon / non admissible »).
+
+Repasser en **Actif** annule tout : l'étudiant revient dans les pourcentages, les courriels et, si la facture n'est pas soumise, dans son groupe de facturation.
+
 ### 5.6 Statuts de documents et pourcentages
 
 Chaque document d'une checklist est :
@@ -444,7 +464,7 @@ Sur la fiche du cours, bouton **🧾 Facture**. L'éditeur affiche les paramètr
 
 1. **En-tête** — Centre à facturer (celui du cours par défaut ; changer de centre recharge ses tarifs tant que vous n'avez pas modifié les groupes), numéro (suggéré automatiquement : `ANNÉE-001`, `ANNÉE-002`…), date, « Réf. Cours » (préremplie avec le type et les dates, modifiable).
 2. **Groupes de tarification** — Pour chaque groupe : description, **part**, prix unitaire. Le total d'un groupe = nombre d'étudiants × part × prix. La part est proposée à **1 ÷ nombre d'instructeurs** (2 instructeurs → 0,5) ; modifiez le champ « Nb d'instructeurs » (toutes les parts sont recalculées) ou chaque part individuellement. Boutons **+ Groupe**, **↻ Tarifs du centre** (recharge la grille) et ✕ pour retirer un groupe. Ces groupes sont une **copie** de la grille de tarifs des Paramètres, faite à l'ouverture de la facture : les modifier ici ne change pas la grille, et modifier la grille ne change pas une facture déjà ouverte. Si le centre facturé n'a **pas de grille pour ce type de cours**, un avertissement orange le signale (les groupes viennent alors d'une grille plus générale, ou sont à remplir). La liste **Partir d'une autre grille de tarifs** montre toutes vos grilles avec leurs prix : choisissez-en une (par exemple celle d'un autre centre pour le même cours) pour copier ses groupes, puis ajustez les prix. Pour ne plus avoir à le faire, créez la grille du centre dans Paramètres → Facturation.
-3. **Étudiants** — La liste vient du cours. Affectez chacun à un groupe (au départ, tous sont dans le premier) ; cochez « Lister les noms sous chaque groupe » selon votre préférence.
+3. **Étudiants** — La liste vient du cours. Affectez chacun à un groupe (au départ, tous sont dans le premier) ou à **— Non facturé —** ; cochez « Lister les noms sous chaque groupe » selon votre préférence. Un étudiant en **Abandon** ou **Non admissible** (voir [5.5](#55-la-fiche-dun-étudiant-dans-un-cours)) est marqué comme tel et placé d'office en « Non facturé » ; donnez-lui un groupe pour le facturer quand même.
 4. **Options** — T.P.S./T.V.Q. (une taxe non cochée n'apparaît pas du tout sur la facture ; sans aucune taxe, la ligne « sous-total » disparaît aussi), logo ScubaPilot, étampe, **note libre** (préremplie « Cours … avec [collègue] » quand le cours a plusieurs instructeurs), **note kilométrage** (texte libre affiché sous la note, sans effet sur le total), et **lignes supplémentaires** (frais, ou montant négatif pour un rabais).
 5. **Suivi de la facture** — voir [9.4](#94-suivi--soumise-et-payée).
 

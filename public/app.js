@@ -1,5 +1,5 @@
 const APP_NAME = 'ScubaPilot';
-const APP_VERSION = '1.23';
+const APP_VERSION = '1.24';
 const APP_RELEASE = 'Novembre 2026';
 
 // ---------- Courriels : copier-coller ----------
@@ -245,7 +245,7 @@ async function logMailSent(course, students, entry) {
   return done;
 }
 function mailSummaryText(course) {
-  const withMail = course.students.filter(s => s.email);
+  const withMail = activeStudents(course).filter(s => s.email);
   const never = withMail.filter(s => !(s.mailLog || []).length);
   if (!withMail.length) return '';
   return never.length ? `Courriels : aucun envoi noté pour ${never.length} étudiant(s) sur ${withMail.length} — ${never.map(s => s.firstName).join(', ')}.`
@@ -630,6 +630,50 @@ function countDocGroup(entries, docDefs, ctx) {
   });
   return { total, done };
 }
+// ---------- Participation d'un étudiant au cours ----------
+// Actif par défaut ; « Non admissible » (conditions non remplies) ou « Abandon » (y compris s'il ne
+// s'est jamais présenté). L'étudiant reste listé, mais n'entre plus dans les pourcentages, les
+// actions à faire, les courriels ni la facture (sauf « Facturer quand même » dans la facture).
+const PARTICIPATION = {
+  active: { label: 'Actif' },
+  ineligible: { label: 'Non admissible', icon: '⛔' },
+  dropped: { label: 'Abandon', icon: '✕' }
+};
+function studentInactive(s) {
+  const st = s && s.participation && s.participation.state;
+  return st === 'ineligible' || st === 'dropped';
+}
+function activeStudents(course) { return (course.students || []).filter(s => !studentInactive(s)); }
+function participationText(s) {
+  if (!studentInactive(s)) return '';
+  const p = s.participation;
+  return `${PARTICIPATION[p.state].label}${p.date ? ' · ' + shortDate(p.date) : ''}`;
+}
+// Étudiants non actifs : hors facture, sauf si vous choisissez un groupe pour eux (« Facturer quand
+// même »). Ne touche pas une facture soumise ou payée. Renvoie true si la facture a changé.
+const NOT_BILLED = 'none';
+function applyParticipationToInvoice(course, inv) {
+  if (!inv) return false;
+  inv.assign = inv.assign || {};
+  inv.autoExcluded = inv.autoExcluded || {};
+  inv.billAnyway = inv.billAnyway || {};
+  let changed = false;
+  (course.students || []).forEach(s => {
+    const f = s.folder;
+    if (studentInactive(s)) {
+      if (!inv.billAnyway[f] && inv.assign[f] !== NOT_BILLED) { inv.assign[f] = NOT_BILLED; inv.autoExcluded[f] = true; changed = true; }
+    } else {
+      if (inv.billAnyway[f]) { delete inv.billAnyway[f]; changed = true; }
+      if (inv.autoExcluded[f]) {
+        delete inv.autoExcluded[f];
+        if (inv.assign[f] === NOT_BILLED && (inv.groups || []).length) inv.assign[f] = inv.groups[0].id;
+        changed = true;
+      }
+    }
+  });
+  return changed;
+}
+
 // Contexte d'évaluation des règles pour un étudiant d'un cours (âge au premier jour du cours).
 function docCtx(course, s) {
   return { student: s, start: (course && courseDates(course).first) || todayISO() };
@@ -915,7 +959,8 @@ function buildTodos(courses, extra) {
   const names = list => list.slice(0, 3).map(s => `${s.firstName || ''} ${s.lastName || ''}`.trim()).join(', ') + (list.length > 3 ? ` et ${list.length - 3} autre(s)` : '');
   for (const c of courses) {
     if (c.corrupted) continue;
-    const d = courseDates(c), st = c.stats || {}, studs = st.students || [];
+    // Abandons et non admissibles : plus aucune action à faire pour eux.
+    const d = courseDates(c), st = c.stats || {}, studs = (st.students || []).filter(s => !s.inactive);
     const add = (urgency, icon, text, sortDate) => todos.push({ course: c, urgency, icon, text, sortDate: sortDate || d.first || '9999' });
     const ended = !!(d.last && d.last < today), started = !!(d.first && d.first <= today);
     if (!c.completed && d.first) {
@@ -1106,7 +1151,7 @@ function buildCourseRow(c) {
       <td><strong class="course-name">${escapeHtml(courseTypeLabel(c.typeCode))}</strong></td>
       <td class="nowrap">${escapeHtml(dateText)}</td>
       <td>${escapeHtml(centerLabel(c.centerId))}${siteText ? `<div class="muted small">${escapeHtml(siteText)}</div>` : ''}</td>
-      <td>${c.stats.studentCount}${c.stats.corruptedStudents ? ` <span class="badge bad" title="${c.stats.corruptedStudents} fiche(s) d'étudiant illisible(s) : ouvrez le cours pour voir lesquelles">⚠ ${c.stats.corruptedStudents}</span>` : ''}</td>
+      <td>${c.stats.studentCount}${c.stats.inactiveCount ? ` <span class="muted small" title="Abandon ou non admissible">+ ${c.stats.inactiveCount} ✕</span>` : ''}${c.stats.corruptedStudents ? ` <span class="badge bad" title="${c.stats.corruptedStudents} fiche(s) d'étudiant illisible(s) : ouvrez le cours pour voir lesquelles">⚠ ${c.stats.corruptedStudents}</span>` : ''}</td>
       <td class="docs-cell">${bar('Pré', pre, true)}${bar('Post', post, started)}</td>
       <td>${invoiceBadgeHtml(c, true)}</td>
     </tr>
@@ -1584,7 +1629,7 @@ function computeOverallStats(course, type) {
   const gPre = countDocGroup(course.generalPreDocs, type.generalPreDocs);
   const gPost = countDocGroup(course.generalPostDocs, type.generalPostDocs);
   let totalPre = gPre.total, donePre = gPre.done, totalPost = gPost.total, donePost = gPost.done;
-  (course.students || []).forEach(s => {
+  activeStudents(course).forEach(s => {
     const p = countDocGroup(s.preDocs, type.preDocs, docCtx(course, s));
     const q = countDocGroup(s.postDocs, type.postDocs, docCtx(course, s));
     totalPre += p.total; donePre += p.done;
@@ -2045,7 +2090,7 @@ function buildGroupEmailContext(course, type) {
 }
 
 function renderEmailBatch(box, course, type, tpl) {
-  const withEmail = course.students.filter(s => s.email);
+  const withEmail = activeStudents(course).filter(s => s.email);
   box.innerHTML = '';
   if (!tpl) { box.appendChild(el('<p class="muted">Choisissez d\'abord un modèle ci-dessus.</p>')); return; }
   if (!withEmail.length) { box.appendChild(el('<p class="muted">Aucun étudiant avec une adresse email.</p>')); return; }
@@ -2085,7 +2130,8 @@ function renderEmailBatch(box, course, type, tpl) {
 function renderGroupEmail(box, course, type, tpl) {
   box.innerHTML = '';
   if (!tpl) { box.appendChild(el('<p class="muted">Choisissez d\'abord un modèle ci-dessus.</p>')); return; }
-  const studentEmails = course.students.map(s => s.email).filter(Boolean);
+  // Les étudiants « Abandon » ou « Non admissible » ne reçoivent plus les courriels du cours.
+  const studentEmails = activeStudents(course).map(s => s.email).filter(Boolean);
   const splitList = v => String(v || '').split(/[,;]/).map(x => x.trim()).filter(Boolean);
   const ccList = courseCcList(course, splitList(state.settings.defaultCc));
   const bccList = [...new Set([...studentEmails, ...splitList(state.settings.defaultBcc)])].filter(a => !ccList.some(c => sameAddress(c, a)));
@@ -2109,14 +2155,14 @@ function renderGroupEmail(box, course, type, tpl) {
         ${copyFieldHtml({ id: 'grp-body', label: 'Message', html: bodyHtml, rich: true, minHeight: 200 })}
         <p class="muted" id="grp-warn"></p>
         <div class="actions-inline"><button class="btn small secondary" id="grp-sent">✔ Marquer comme envoyé aujourd'hui</button>
-          <span class="muted">Une fois le courriel parti, notez-le : la date sera inscrite dans la fiche des ${course.students.filter(s => s.email).length} étudiant(s) ayant une adresse.</span></div>
+          <span class="muted">Une fois le courriel parti, notez-le : la date sera inscrite dans la fiche des ${activeStudents(course).filter(s => s.email).length} étudiant(s) ayant une adresse.</span></div>
       </div>
     </div>
   `);
   box.appendChild(item);
   wireCopyButtons(item);
   wireSentButton(item.querySelector('#grp-sent'), async () => {
-    const n = await logMailSent(course, course.students.filter(s => s.email), { date: todayISO(), kind: 'groupe', template: tpl.name || '', subject: item.querySelector('#grp-subject').value });
+    const n = await logMailSent(course, activeStudents(course).filter(s => s.email), { date: todayISO(), kind: 'groupe', template: tpl.name || '', subject: item.querySelector('#grp-subject').value });
     toast(`Envoi noté pour ${n} étudiant(s)`);
   });
   if (!state.settings.instructorEmail) {
@@ -2214,7 +2260,11 @@ function buildReportHtml(course, type) {
   const genPreItems = (type.generalPreDocs || []).map(d => reportDocLine(course.generalPreDocs && course.generalPreDocs[d.id], d)).join('');
   const genPostItems = (type.generalPostDocs || []).map(d => reportDocLine(course.generalPostDocs && course.generalPostDocs[d.id], d)).join('');
 
-  const studentsHtml = course.students.map(s => {
+  const inactiveList = course.students.filter(studentInactive);
+  const inactiveHtml = inactiveList.length ? `<h2>Non complétés (${inactiveList.length})</h2><table>
+    <thead><tr><th>Étudiant</th><th>Participation</th><th>Date</th><th>Motif</th></tr></thead>
+    <tbody>${inactiveList.map(s => `<tr><td>${escapeHtml(s.firstName + ' ' + s.lastName)}</td><td>${escapeHtml(PARTICIPATION[s.participation.state].label)}</td><td>${s.participation.date ? escapeHtml(humanDate(s.participation.date)) : ''}</td><td>${escapeHtml(s.participation.reason || '')}</td></tr>`).join('')}</tbody></table>` : '';
+  const studentsHtml = activeStudents(course).map(s => {
     const p = countDocGroup(s.preDocs, type.preDocs, docCtx(course, s));
     const q = countDocGroup(s.postDocs, type.postDocs, docCtx(course, s));
     const prePct = p.total ? Math.round(100 * p.done / p.total) : 100;
@@ -2299,7 +2349,7 @@ function buildReportHtml(course, type) {
   <div class="summary-badges">
     <div class="badge-box">Documents pré-cours : <strong>${stats.prePct}%</strong></div>
     <div class="badge-box">Documents post-cours : <strong>${stats.postPct}%</strong></div>
-    <div class="badge-box">Étudiants : <strong>${course.students.length}</strong></div>
+    <div class="badge-box">Étudiants : <strong>${activeStudents(course).length}</strong>${inactiveList.length ? ` <span class="muted">(+ ${inactiveList.length} non complété${inactiveList.length > 1 ? 's' : ''})</span>` : ''}</div>
     ${totalDuration ? `<div class="badge-box">Durée totale : <strong>${totalDuration}</strong></div>` : ''}
   </div>
 
@@ -2315,8 +2365,9 @@ function buildReportHtml(course, type) {
     <div><h4>Après le cours</h4><ul>${genPostItems || '<li class="muted">Aucun</li>'}</ul></div>
   </div>
 
-  <h2>Étudiants (${course.students.length})</h2>
+  <h2>Étudiants (${activeStudents(course).length})</h2>
   ${studentsHtml || '<p class="muted">Aucun étudiant inscrit.</p>'}
+  ${inactiveHtml}
 </body>
 </html>`;
 }
@@ -2418,7 +2469,7 @@ function defaultInvoice(course) {
   }
   const names = courseInstructors(course).map(b => b.name).filter(Boolean);
   const assign = {};
-  (course.students || []).forEach(s => { assign[s.folder] = groups[0].id; });
+  (course.students || []).forEach(s => { assign[s.folder] = studentInactive(s) ? NOT_BILLED : groups[0].id; });
   return {
     centerId: course.centerId || '',
     number: course.invoiceNumber || suggestInvoiceNumber(),
@@ -2520,7 +2571,11 @@ async function openInvoiceForm(course, type) {
   inv.groups = (inv.groups || []).map(g => Object.assign({}, g));
   inv.assign = Object.assign({}, inv.assign);
   inv.extras = (inv.extras || []).map(x => Object.assign({}, x));
-  (course.students || []).forEach(s => { if (!inv.groups.some(g => g.id === inv.assign[s.folder])) inv.assign[s.folder] = inv.groups[0] ? inv.groups[0].id : ''; });
+  inv.autoExcluded = Object.assign({}, inv.autoExcluded);
+  inv.billAnyway = Object.assign({}, inv.billAnyway);
+  (course.students || []).forEach(s => { if (inv.assign[s.folder] !== NOT_BILLED && !inv.groups.some(g => g.id === inv.assign[s.folder])) inv.assign[s.folder] = inv.groups[0] ? inv.groups[0].id : ''; });
+  // Abandons / non admissibles : hors facture tant que la facture n'est pas soumise.
+  if (!inv.submittedDate && !inv.paidDate) applyParticipationToInvoice(course, inv);
   const app = document.getElementById('app');
   const T = state.billing.taxes;
   const inp = 'style="width:100%"';
@@ -2539,7 +2594,7 @@ async function openInvoiceForm(course, type) {
   function build() {
     app.innerHTML = '';
     const centerOpts = state.centers.map(c => `<option value="${escapeHtml(c.id)}" ${c.id === inv.centerId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
-    const groupOpts = inv.groups.map(g => `<option value="${g.id}">${escapeHtml(g.label)}</option>`).join('');
+    const groupOpts = inv.groups.map(g => `<option value="${g.id}">${escapeHtml(g.label)}</option>`).join('') + `<option value="${NOT_BILLED}">— Non facturé —</option>`;
     const page = el(`<div>
       <style>${INVOICE_CSS}.inv-edit input{width:100%;box-sizing:border-box}.inv-edit td:first-child{min-width:120px}.inv-edit td:nth-child(5){white-space:nowrap}.inv-edit th{font-size:11px}.inv-edit td{padding:3px}.inv-grid{display:grid;grid-template-columns:minmax(460px,600px) minmax(0,1fr);gap:20px;align-items:start}.inv-preview{border:1px solid var(--border,#b8c6d0);box-shadow:0 2px 8px rgba(19,41,61,.12);overflow:auto}@media(max-width:1100px){.inv-grid{grid-template-columns:1fr}}</style>
       <button class="btn secondary small" id="inv-back">← Retour au cours</button>
@@ -2567,7 +2622,7 @@ async function openInvoiceForm(course, type) {
         </div>
         <div class="card"><h3>3 · Étudiants (issus du cours)</h3>
           ${(course.students || []).length ? '' : '<p class="muted">Aucun étudiant dans ce cours.</p>'}
-          <div id="inv-students">${(course.students || []).map(s => `<div class="row" style="align-items:center;margin-bottom:4px"><div>${escapeHtml(s.firstName + ' ' + s.lastName)}</div><div><select class="inv-assign" aria-label="Groupe de ${escapeHtml(s.firstName + ' ' + s.lastName)}" data-folder="${escapeHtml(s.folder)}">${groupOpts}</select></div></div>`).join('')}</div>
+          <div id="inv-students">${(course.students || []).map(s => `<div class="row" style="align-items:center;margin-bottom:4px"><div>${escapeHtml(s.firstName + ' ' + s.lastName)}${studentInactive(s) ? ` <span class="tag-status part-tag" title="${escapeHtml(s.participation.reason || '')}">${escapeHtml(participationText(s))}</span>${inv.assign[s.folder] === NOT_BILLED ? '' : ' <span class="muted small">facturé quand même</span>'}` : ''}</div><div><select class="inv-assign" aria-label="Groupe de ${escapeHtml(s.firstName + ' ' + s.lastName)}" data-folder="${escapeHtml(s.folder)}">${groupOpts}</select></div></div>`).join('')}</div>
           <label class="checklist-item"><input type="checkbox" id="inv-names" ${inv.listNames ? 'checked' : ''}> Lister les noms sous chaque groupe</label>
         </div>
         <div class="card"><h3>4 · Options</h3>
@@ -2628,7 +2683,14 @@ async function openInvoiceForm(course, type) {
     });
     page.querySelectorAll('.inv-assign').forEach(sel => {
       sel.value = inv.assign[sel.dataset.folder] || (inv.groups[0] && inv.groups[0].id);
-      sel.addEventListener('change', () => { inv.assign[sel.dataset.folder] = sel.value; refresh(); });
+      sel.addEventListener('change', () => {
+        const f = sel.dataset.folder;
+        inv.assign[f] = sel.value;
+        // Un abandon / non admissible auquel vous donnez un groupe est « facturé quand même ».
+        const st = (course.students || []).find(x => x.folder === f);
+        if (st && studentInactive(st)) { if (sel.value === NOT_BILLED) delete inv.billAnyway[f]; else inv.billAnyway[f] = true; delete inv.autoExcluded[f]; }
+        refresh();
+      });
     });
     const ex = page.querySelector('#inv-extras');
     inv.extras.forEach((x, i) => {
@@ -2648,7 +2710,7 @@ async function openInvoiceForm(course, type) {
     function reloadPrices() {
       const old = inv.groups; const share = Math.round(10000 / Math.max(1, inv.instructorCount)) / 10000;
       inv.groups = pickPriceGroups(inv.centerId, course.typeCode).map(g => Object.assign(g, { share }));
-      Object.keys(inv.assign).forEach(k => { if (!inv.groups.some(g => g.id === inv.assign[k])) inv.assign[k] = inv.groups[0].id; });
+      Object.keys(inv.assign).forEach(k => { if (inv.assign[k] !== NOT_BILLED && !inv.groups.some(g => g.id === inv.assign[k])) inv.assign[k] = inv.groups[0].id; });
       inv.groupsEdited = false;
     }
     page.querySelector('#inv-reload').addEventListener('click', () => { reloadPrices(); build(); });
@@ -2670,7 +2732,7 @@ async function openInvoiceForm(course, type) {
         if (sel.value === '') return;
         const share = Math.round(10000 / Math.max(1, inv.instructorCount)) / 10000;
         inv.groups = pickPriceGroups(inv.centerId, course.typeCode, all[Number(sel.value)]).map(g => Object.assign(g, { share }));
-        Object.keys(inv.assign).forEach(k => { if (!inv.groups.some(g => g.id === inv.assign[k])) inv.assign[k] = inv.groups[0].id; });
+        Object.keys(inv.assign).forEach(k => { if (inv.assign[k] !== NOT_BILLED && !inv.groups.some(g => g.id === inv.assign[k])) inv.assign[k] = inv.groups[0].id; });
         inv.groupsEdited = true;
         build();
         toast('Groupes copiés depuis la grille « ' + priceListLabel(all[Number(sel.value)]) + ' » : vérifiez les prix, puis choisissez le groupe de chaque étudiant.');
@@ -2817,7 +2879,7 @@ async function renderCourseDetail(id) {
     <div class="tabs-nav">
       <button type="button" class="tab-btn" data-tab="seances">Séances &amp; Photos</button>
       <button type="button" class="tab-btn" data-tab="documents">Documents &amp; communications</button>
-      <button type="button" class="tab-btn" data-tab="etudiants">Étudiants (${course.students.length})</button>
+      <button type="button" class="tab-btn" data-tab="etudiants">Étudiants (${activeStudents(course).length}${course.students.length > activeStudents(course).length ? ` + ${course.students.length - activeStudents(course).length} ✕` : ''})</button>
     </div>
 
     <div class="tab-panel" data-panel="seances">
@@ -2912,7 +2974,8 @@ async function renderCourseDetail(id) {
   document.getElementById('comm-card').appendChild(buildCommunicationsCard(course, type));
 
   const list = document.getElementById('students-list');
-  course.students.forEach(s => list.appendChild(renderStudentBlock(course, type, s)));
+  // Abandons et non admissibles à la fin de la liste.
+  [...activeStudents(course), ...course.students.filter(studentInactive)].forEach(s => list.appendChild(renderStudentBlock(course, type, s)));
 
   document.getElementById('add-student-btn').addEventListener('click', () => renderAddStudentForm(course, type));
   document.getElementById('bulk-import-btn').addEventListener('click', () => renderBulkImportForm(course, type));
@@ -2926,9 +2989,11 @@ const CERT_STATES = {
   certified: { label: 'Certifié', cls: 'ok', icon: '✅' },
   toconfirm: { label: 'À confirmer', cls: 'warn', icon: '⏳' },
   pending: { label: 'À venir / en cours', cls: 'info', icon: '🗓️' },
-  courseonly: { label: 'Cours seulement', cls: 'neutral', icon: '📘' }
+  courseonly: { label: 'Cours seulement', cls: 'neutral', icon: '📘' },
+  dropped: { label: 'Abandon / non admissible', cls: 'dropped', icon: '✕' }
 };
 function studentCertState(record, course) {
+  if (studentInactive(record)) return 'dropped';
   if (studentIsCourseOnly(record)) return 'courseonly';
   if (record.certificationConfirmed) return 'certified';
   const d = course ? courseDates(course) : { last: '' };
@@ -2951,7 +3016,8 @@ function buildStudentDirectory(records, courses) {
       const d = c ? courseDates(c) : { first: '', last: '' };
       return { courseId: r.courseId, folder: r.folder, typeCode: c ? c.typeCode : String(r.courseId).split('_')[0], centerId: c ? c.centerId : '',
         first: d.first || '', last: d.last || '', state: studentCertState(r, c), certifiedBy: r.certifyingInstructorId || '',
-        certifiedByMe: isMyBuddyId(r.certifyingInstructorId), fileTransferred: !!r.fileTransferred };
+        certifiedByMe: isMyBuddyId(r.certifyingInstructorId), fileTransferred: !!r.fileTransferred,
+        dropLabel: studentInactive(r) ? PARTICIPATION[r.participation.state].label + (r.participation.reason ? ' : ' + r.participation.reason : '') : '' };
     }).sort((a, b) => (b.first || '').localeCompare(a.first || ''));
     // Coordonnées : celles de la fiche la plus récente, complétées par les plus anciennes.
     const recs = pn.records.slice().sort((a, b) => {
@@ -3027,7 +3093,7 @@ async function renderStudentsDirectory() {
   const chip = i => {
     const st = CERT_STATES[i.state];
     const when = i.first ? new Date(i.first + 'T12:00:00').toLocaleDateString('fr-CA', { month: 'short', year: 'numeric' }) : 'sans date';
-    const tip = `${courseTypeLabel(i.typeCode)} — ${i.first ? humanDate(i.first) : 'aucune séance'} — ${st.label}${i.state === 'certified' && i.certifiedBy ? ' par ' + buddyLabelById(i.certifiedBy) : ''}${i.state === 'courseonly' ? (i.fileTransferred ? ' (dossier transféré)' : ' (dossier non transféré)') : ''}`;
+    const tip = `${courseTypeLabel(i.typeCode)} — ${i.first ? humanDate(i.first) : 'aucune séance'} — ${st.label}${i.state === 'certified' && i.certifiedBy ? ' par ' + buddyLabelById(i.certifiedBy) : ''}${i.state === 'courseonly' ? (i.fileTransferred ? ' (dossier transféré)' : ' (dossier non transféré)') : ''}${i.state === 'dropped' ? ' — ' + i.dropLabel : ''}`;
     const byMe = i.state === 'certified' && i.certifiedByMe;
     return `<a class="cert-chip ${st.cls}${byMe ? ' mine' : ''}" href="#/course/${encodeURIComponent(i.courseId)}" title="${escapeHtml(tip)}">${byMe ? '★' : st.icon} <strong>${escapeHtml(i.typeCode)}</strong> ${escapeHtml(when)}${i.state === 'certified' && !byMe ? ' <span class="chip-by">' + escapeHtml(i.certifiedBy ? (buddyById(i.certifiedBy) || {}).name || 'autre' : 'non précisé') + '</span>' : ''}</a>`;
   };
@@ -3067,8 +3133,8 @@ async function renderStudentsDirectory() {
     if (!current.length) { toast('Aucun étudiant à exporter', true); return; }
     const cell = v => { v = String(v == null ? '' : v); return /[";\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
     const list = (p, st) => p.items.filter(i => i.state === st).map(i => `${courseTypeLabel(i.typeCode)} (${i.last || i.first || 'sans date'}${st === 'certified' ? ', ' + (i.certifiedByMe ? 'par moi' : (i.certifiedBy ? (buddyById(i.certifiedBy) || {}).name || 'autre' : 'certificateur non précisé')) : ''})`).join(', ');
-    const head = ['Nom', 'Prénom', 'Courriel', 'Téléphone', 'Date de naissance', 'Nombre de cours', 'Certifications confirmées', 'À confirmer', 'À venir / en cours', 'Cours seulement', 'Dernier cours', 'Centre du dernier cours'];
-    const lines = current.map(p => [p.lastName, p.firstName, p.email, p.phone, p.birthDate, p.items.length, list(p, 'certified'), list(p, 'toconfirm'), list(p, 'pending'), list(p, 'courseonly'),
+    const head = ['Nom', 'Prénom', 'Courriel', 'Téléphone', 'Date de naissance', 'Nombre de cours', 'Certifications confirmées', 'À confirmer', 'À venir / en cours', 'Cours seulement', 'Abandon / non admissible', 'Dernier cours', 'Centre du dernier cours'];
+    const lines = current.map(p => [p.lastName, p.firstName, p.email, p.phone, p.birthDate, p.items.length, list(p, 'certified'), list(p, 'toconfirm'), list(p, 'pending'), list(p, 'courseonly'), list(p, 'dropped'),
       p.lastDate, p.lastCenterId ? centerLabel(p.lastCenterId) : ''].map(cell).join(';'));
     const blob = new Blob(['﻿' + [head.join(';'), ...lines].join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
@@ -3193,7 +3259,7 @@ async function renderStudentProfile(key) {
         <td>${course ? escapeHtml(centerLabel(course.centerId)) : '-'}</td>
         <td><span class="badge ${badgeClass(prePct)}">${prePct}%</span></td>
         <td><span class="badge ${badgeClass(postPct)}">${postPct}%</span></td>
-        <td>${studentHasCertification(record) ? (record.certificationConfirmed ? '✅ Certifié' : '❌ Non certifié') : (record.fileTransferred ? '📁 Dossier transféré' : '📁 Dossier non transféré')}</td>
+        <td>${studentInactive(record) ? `<span class="badge part-badge" title="${escapeHtml(record.participation.reason || '')}">${PARTICIPATION[record.participation.state].icon} ${escapeHtml(participationText(record))}</span>` : (studentHasCertification(record) ? (record.certificationConfirmed ? '✅ Certifié' : '❌ Non certifié') : (record.fileTransferred ? '📁 Dossier transféré' : '📁 Dossier non transféré'))}</td>
         <td>${record.certifyingInstructorId ? escapeHtml(buddyLabelById(record.certifyingInstructorId)) : '<span class="muted">-</span>'}</td>
         <td style="white-space:pre-wrap;max-width:260px">${record.note && record.note.trim() ? escapeHtml(record.note) : '<span class="muted">-</span>'}</td>
         ${records.length > 1 ? '<td style="text-align:right"><button class="btn secondary small" data-act="detach" title="Ce cours a été suivi par quelqu\'un d\'autre (un homonyme) : le sortir de cette fiche">Détacher</button></td>' : ''}
@@ -3389,18 +3455,20 @@ function renderStudentBlock(course, type, s) {
   const statusLabel = statusLabelFor(s);
   const missingInfo = studentMissingInfo(s);
 
+  const inactive = studentInactive(s);
   const block = el(`
-    <div class="student-block">
+    <div class="student-block${inactive ? ' student-inactive' : ''}">
       <div class="student-header">
         <div>
           <strong>${escapeHtml(s.firstName)} ${escapeHtml(s.lastName)}</strong>
+          ${inactive ? `<span class="badge part-badge" title="${escapeHtml(s.participation.reason ? 'Motif : ' + s.participation.reason : 'Exclu des pourcentages, des courriels et de la facture')}">${PARTICIPATION[s.participation.state].icon} ${escapeHtml(participationText(s))}</span>` : ''}
           <a href="#/student/${encodeURIComponent(s.studentId || studentKey(s))}" class="muted" style="font-size:12px;text-decoration:underline" data-act="profile-link" title="Voir tous les cours de cet étudiant">fiche globale</a>
           <span class="tag-status">${escapeHtml(statusLabel)}</span>
           ${namesakeHint}
           ${s.corrupted ? '<span class="badge bad" title="Le fichier student.json de cet étudiant est illisible. Restaurez une version précédente (OneDrive → Historique des versions). Toute modification est refusée en attendant.">⚠ Fiche illisible</span>' : (missingInfo.length ? `<span class="badge bad" title="Manque : ${escapeHtml(missingInfo.join(', '))}">⚠ Infos incomplètes</span>` : '')}
           <span class="badge note-flag" data-note-flag="${escapeHtml(s.folder)}" style="${s.note && s.note.trim() ? '' : 'display:none'}" title="${escapeHtml((s.note || '').slice(0, 200))}">📝 Note</span>
         </div>
-        <div>
+        <div ${inactive ? 'hidden' : ''}>
           <span class="badge ${badgeClass(prePct)}" data-pre-badge="${escapeHtml(s.folder)}">Pré ${prePct}%</span>
           <span class="badge ${badgeClass(postPct)}" data-post-badge="${escapeHtml(s.folder)}">Post ${postPct}%</span>
           ${studentHasCertification(s)
@@ -3441,7 +3509,20 @@ function buildStudentDetails(course, type, s) {
     mailBodyHtml = mergeTemplateHtml(templateBodyHtml(tpl), ctx);
   }
 
+  const part = s.participation || { state: 'active' };
   wrap.innerHTML = `
+    <div class="participation-box${studentInactive(s) ? ' inactive' : ''}">
+      <div class="row" style="align-items:flex-end">
+        <div style="flex:0 1 220px"><label for="part-state-${escapeHtml(s.folder)}">Participation au cours</label>
+          <select id="part-state-${escapeHtml(s.folder)}" class="part-state">
+            ${Object.entries(PARTICIPATION).map(([k, v]) => `<option value="${k}" ${(part.state || 'active') === k ? 'selected' : ''}>${v.label}</option>`).join('')}
+          </select></div>
+        <div class="part-extra" style="flex:0 1 170px" ${studentInactive(s) ? '' : 'hidden'}><label for="part-date-${escapeHtml(s.folder)}">Depuis le</label>${plainDateInputHtml('part-date', part.date || todayISO(), 'part-date-' + s.folder)}</div>
+        <div class="part-extra" style="flex:2 1 260px" ${studentInactive(s) ? '' : 'hidden'}><label for="part-reason-${escapeHtml(s.folder)}">Motif</label><input id="part-reason-${escapeHtml(s.folder)}" class="part-reason" value="${escapeHtml(part.reason || '')}" placeholder="Ex. : billet du médecin refusé, abandon après la 2ᵉ piscine…"></div>
+        <div style="flex:0 0 auto;min-width:0"><button type="button" class="btn small" data-act="save-participation" hidden>Enregistrer</button></div>
+      </div>
+      <p class="muted part-help">${studentInactive(s) ? 'Cet étudiant reste listé, mais il est exclu des pourcentages, des actions à faire, des courriels et de la facture (sauf « Facturer quand même » dans la facture).' : '« Abandon » ou « Non admissible » : l\'étudiant reste listé, mais il sort des pourcentages, des courriels et de la facture.'}</p>
+    </div>
     <div class="two-col">
       <div>
         <h3>Coordonnées</h3>
@@ -3507,6 +3588,35 @@ function buildStudentDetails(course, type, s) {
   ));
 
   wrap.querySelector('[data-act=open-folder]').addEventListener('click', () => openExplorer(course.id, s.folder));
+  // Participation : choix, date, motif, puis Enregistrer.
+  const partSel = wrap.querySelector('.part-state'), partSave = wrap.querySelector('[data-act=save-participation]');
+  attachPlainDateAutoFormat(wrap.querySelector('.participation-box'));
+  const showPartSave = () => {
+    const on = partSel.value !== 'active';
+    wrap.querySelectorAll('.part-extra').forEach(x => { x.hidden = !on; });
+    partSave.hidden = false;
+  };
+  partSel.addEventListener('change', showPartSave);
+  wrap.querySelectorAll('.part-extra input').forEach(i => i.addEventListener('input', () => { partSave.hidden = false; }));
+  partSave.addEventListener('click', async () => {
+    const stateVal = partSel.value;
+    const dateIso = displayToIsoDate(wrap.querySelector('.part-date').value) || todayISO();
+    const participation = stateVal === 'active' ? null : { state: stateVal, date: dateIso, reason: wrap.querySelector('.part-reason').value.trim() };
+    try {
+      await api('PUT', `/api/courses/${encodeURIComponent(course.id)}/students/${encodeURIComponent(s.folder)}`, { participation });
+      s.participation = participation;
+      // Facture : retirer (ou remettre) l'étudiant, sauf si elle est déjà soumise ou payée.
+      if (course.invoice) {
+        if (course.invoice.submittedDate || course.invoice.paidDate) {
+          toast('Participation enregistrée. La facture de ce cours est déjà soumise : elle n\'a pas été modifiée — vérifiez-la si besoin.', true);
+        } else if (applyParticipationToInvoice(course, course.invoice)) {
+          await api('PUT', `/api/courses/${encodeURIComponent(course.id)}`, { invoice: course.invoice });
+          toast(participation ? `${s.firstName} ${s.lastName} : ${PARTICIPATION[stateVal].label} — retiré(e) de la facture` : `${s.firstName} ${s.lastName} : de nouveau actif(ve) — remis(e) dans la facture`);
+        } else toast('Participation enregistrée');
+      } else toast('Participation enregistrée');
+      await route();
+    } catch (e) { toast('Enregistrement impossible : ' + e.message, true); }
+  });
   const mailBtn = wrap.querySelector('[data-act=mail]');
   if (mailBtn) mailBtn.addEventListener('click', () => showMailModal({
     title: `Courriel à ${s.firstName} ${s.lastName}`, to: s.email, cc: courseCcList(course).join(', '), subject: mailSubject, bodyHtml: mailBodyHtml,

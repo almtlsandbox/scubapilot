@@ -448,3 +448,42 @@ test('coéquipiers proposés pour les séances : ceux du cours, sans vous', () =
   assert.deepEqual(ui.call('courseBuddyChoices', { instructorIds: ['me', 'k', 'm'] }).map(b => b.id), ['k', 'm']);
   assert.deepEqual(ui.call('courseBuddyChoices', {}), []);
 });
+
+test('participation : abandon / non admissible', async (t) => {
+  ui.setState({ studentFields: [], billing: { taxes: { tps: { rate: 5 }, tvq: { rate: 9.975 } }, priceLists: [] } });
+  const drop = { state: 'dropped', date: '2026-11-10', reason: 'malade' };
+  await t.test('actif / inactif', () => {
+    assert.equal(ui.call('studentInactive', {}), false);
+    assert.equal(ui.call('studentInactive', { participation: { state: 'active' } }), false);
+    assert.equal(ui.call('studentInactive', { participation: drop }), true);
+    assert.equal(ui.call('studentInactive', { participation: { state: 'ineligible' } }), true);
+    assert.deepEqual(ui.call('activeStudents', { students: [{ folder: 'a' }, { folder: 'b', participation: drop }] }).map(s => s.folder), ['a']);
+  });
+  await t.test('facture : exclu, « facturer quand même », retour à actif', () => {
+    // Les objets sont modifiés en place : le scénario s'exécute dans le bac à sable de l'interface.
+    const r = JSON.parse(ui.run(`(() => {
+      const out = [];
+      const course = { students: [{ folder: 'a' }, { folder: 'b', participation: ${JSON.stringify(drop)} }] };
+      const inv = { groups: [{ id: 'g1', price: 100, share: 1 }], assign: { a: 'g1', b: 'g1' } };
+      out.push(applyParticipationToInvoice(course, inv), inv.assign.b, computeInvoice(course, inv).subtotal, applyParticipationToInvoice(course, inv));
+      inv.assign.b = 'g1'; inv.billAnyway.b = true; delete inv.autoExcluded.b;
+      out.push(applyParticipationToInvoice(course, inv), computeInvoice(course, inv).subtotal);
+      inv.assign.b = 'none'; delete inv.billAnyway.b; inv.autoExcluded.b = true; course.students[1].participation = null;
+      out.push(applyParticipationToInvoice(course, inv), inv.assign.b);
+      return JSON.stringify(out);
+    })()`));
+    assert.deepEqual(r, [true, 'none', 100, false, false, 200, true, 'g1']);
+  });
+  await t.test('« À faire » ignore les abandons', () => {
+    const c = { id: 'OWD_01NOV2026', typeCode: 'OWD', sessions: [{ date: '2026-11-01' }], students: ['a', 'b'],
+      stats: { students: [
+        { firstName: 'Actif', preMissing: 0, postMissing: 0, courseOnly: false, certificationConfirmed: true },
+        { firstName: 'Parti', preMissing: 0, postMissing: 0, courseOnly: false, certificationConfirmed: false, inactive: true }
+      ], generalPreMissing: 0, generalPostMissing: 0 } };
+    const todos = ui.call('buildTodos', [c], {});
+    assert.ok(!todos.some(td => /certification/i.test(td.text) && /Parti/.test(td.text)), JSON.stringify(todos.map(x => x.text)));
+  });
+  await t.test('répertoire : état « abandon »', () => {
+    assert.equal(ui.call('studentCertState', { participation: drop, certificationConfirmed: true }, null), 'dropped');
+  });
+});

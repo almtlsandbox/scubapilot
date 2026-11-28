@@ -227,3 +227,26 @@ test('documents « Automatique » : comptés selon l\'âge et le statut de chaqu
     assert.equal(by('Adu').preMissing, 1);
   } finally { await srv.stop(); }
 });
+
+test('participation : un abandon sort des pourcentages et des comptes', async () => {
+  const srv = await startServer({ port: 45497 });
+  try {
+    await srv.api('PUT', '/api/centers', [{ id: 'c1', name: 'Centre' }]);
+    const c = (await srv.api('POST', '/api/courses', { typeCode: 'OWD', centerId: 'c1', session: { date: '2026-12-04' } })).data;
+    const a = (await srv.api('POST', `/api/courses/${c.id}/students`, { firstName: 'Ana', lastName: 'Active' })).data;
+    const b = (await srv.api('POST', `/api/courses/${c.id}/students`, { firstName: 'Paul', lastName: 'Parti' })).data;
+    const stats = async () => (await srv.api('GET', '/api/courses')).data.find(x => x.id === c.id).stats;
+    const before = await stats();
+    assert.equal(before.studentCount, 2);
+    await srv.api('PUT', `/api/courses/${c.id}/students/${encodeURIComponent(b.folder)}`, { participation: { state: 'dropped', date: '2026-12-04', reason: 'malade' } });
+    const after = await stats();
+    assert.equal(after.studentCount, 1);
+    assert.equal(after.inactiveCount, 1);
+    const paul = after.students.find(s => s.firstName === 'Paul');
+    assert.equal(paul.inactive, true); assert.equal(paul.participation, 'dropped'); assert.equal(paul.preMissing, 0);
+    // retour à actif
+    await srv.api('PUT', `/api/courses/${c.id}/students/${encodeURIComponent(b.folder)}`, { participation: null });
+    assert.equal((await stats()).studentCount, 2);
+    assert.ok(a.folder);
+  } finally { await srv.stop(); }
+});

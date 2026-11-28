@@ -311,6 +311,13 @@ function docRuleNeed(rule, student, startDate) {
   }
   return { needed, reason: reasons.join(', ') };
 }
+// Participation d'un étudiant au cours : actif (par défaut), « ineligible » (non admissible :
+// conditions non remplies) ou « dropped » (abandon, y compris s'il ne s'est jamais présenté).
+// participation = { state, date, reason }.
+function studentInactive(s) {
+  const st = s && s.participation && s.participation.state;
+  return st === 'ineligible' || st === 'dropped';
+}
 function countDocGroup(entries, docDefs, ctx) {
   // On parcourt la liste des documents définis par le type de cours (la source de vérité),
   // et non les clés déjà enregistrées dans "entries" : une fiche étudiant créée avant l'ajout
@@ -783,8 +790,11 @@ function computeCourseStats(root, courseId, course) {
     if (!sData) { if (fs.existsSync(path.join(cFolder, sName, 'student.json'))) corruptedStudents++; continue; }
     if (!sData.studentId) studentIdsMayBeMissing = true; // fiche venue d'une ancienne version : sera complétée au prochain passage
     const ctx = { student: sData, start: courseStart };
-    const preC = countDocGroup(sData.preDocs, type.preDocs, ctx);
-    const postC = countDocGroup(sData.postDocs, type.postDocs, ctx);
+    const inactive = studentInactive(sData);
+    // Un étudiant « Abandon » ou « Non admissible » reste listé, mais ne compte plus dans les
+    // pourcentages ni dans les actions à faire (documents, certification, transfert, courriels).
+    const preC = inactive ? { total: 0, done: 0 } : countDocGroup(sData.preDocs, type.preDocs, ctx);
+    const postC = inactive ? { total: 0, done: 0 } : countDocGroup(sData.postDocs, type.postDocs, ctx);
     totalPre += preC.total; donePre += preC.done;
     totalPost += postC.total; donePost += postC.done;
     const mailLog = Array.isArray(sData.mailLog) ? sData.mailLog : [];
@@ -796,7 +806,8 @@ function computeCourseStats(root, courseId, course) {
       preMissing: preC.total - preC.done, postMissing: postC.total - postC.done,
       courseOnly: sData.status === 'cours',
       certificationConfirmed: !!sData.certificationConfirmed, fileTransferred: !!sData.fileTransferred,
-      hasEmail: !!sData.email, lastMail: mailLog.length ? mailLog[mailLog.length - 1] : null
+      hasEmail: !!sData.email, lastMail: mailLog.length ? mailLog[mailLog.length - 1] : null,
+      participation: inactive ? sData.participation.state : 'active', inactive
     });
   }
   // Documents généraux du cours (non liés à un étudiant en particulier)
@@ -807,7 +818,8 @@ function computeCourseStats(root, courseId, course) {
   return {
     prePercent: totalPre ? Math.round(100 * donePre / totalPre) : 100,
     postPercent: totalPost ? Math.round(100 * donePost / totalPost) : 100,
-    studentCount: students.length,
+    studentCount: students.filter(x => !x.inactive).length,
+    inactiveCount: students.filter(x => x.inactive).length,
     corruptedStudents,
     generalPreMissing: gPreC.total - gPreC.done, generalPostMissing: gPostC.total - gPostC.done,
     students
