@@ -1,6 +1,6 @@
 # ScubaPilot
 
-Version 1.24 — Novembre 2026
+Version 1.25 — Novembre 2026
 
 Application **locale** (aucune donnée envoyée sur internet) pour un instructeur de plongée indépendant : cours, étudiants, checklists de documents, certification, communications et **facturation**.
 
@@ -21,7 +21,7 @@ Application **locale** (aucune donnée envoyée sur internet) pour un instructeu
 ## 📖 Documentation
 
 **➡️ [Guide complet : de l'installation à l'utilisation](docs/GUIDE.md)**  
-**📄 [Version PDF illustrée (captures d’écran)](docs/ScubaPilot-Guide-v1.24.pdf)**
+**📄 [Version PDF illustrée (captures d’écran)](docs/ScubaPilot-Guide-v1.25.pdf)**
 
 Aide-mémoire : [installation](docs/GUIDE.md#2-installation) · [premiers pas](docs/GUIDE.md#4-configuration-initiale-premiers-pas) · [facturation](docs/GUIDE.md#9-facturation) · [sauvegarde](docs/GUIDE.md#13-sauvegarde) · [mise à jour](docs/GUIDE.md#14-mise-à-jour-de-lapplication) · [dépannage](docs/GUIDE.md#15-dépannage)
 
@@ -34,7 +34,7 @@ Aide-mémoire : [installation](docs/GUIDE.md#2-installation) · [premiers pas](d
 
 ## Fonctionnalités
 
-Tableau de bord et statuts · cours multi-séances · répertoire des étudiants et fiche globale · checklists (obligatoire / facultatif / conditionnel) · glisser-déposer de documents et photos · emails groupés ou individuels avec modèles et mise en forme · instructeur certificateur et transfert de dossier · **factures** (groupes de tarifs, parts, taxes, étampe, PDF, courriel) · rapports imprimables · sauvegarde .zip.
+Tableau de bord et statuts · cours multi-séances · répertoire des étudiants et fiche globale · checklists (obligatoire / facultatif / conditionnel) · glisser-déposer de documents et photos · emails groupés ou individuels avec modèles et mise en forme · interface en français ou en anglais · instructeur certificateur et transfert de dossier · **factures** (groupes de tarifs, parts, taxes, étampe, PDF, courriel) · rapports imprimables · sauvegarde .zip.
 
 ## Licence et données
 

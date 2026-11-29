@@ -1,6 +1,6 @@
 # ScubaPilot — Guide complet
 
-**Version 1.24 — Novembre 2026**
+**Version 1.25 — Novembre 2026**
 
 Ce guide accompagne l'utilisateur de l'installation jusqu'à l'utilisation quotidienne : suivi des cours, des étudiants et de leurs documents, communications, certification, facturation, sauvegarde et mises à jour.
 
@@ -536,7 +536,7 @@ Dans la fenêtre « Courriel au centre » de l'éditeur de facture, le bouton **
 | Sites de plongée | Lieux utilisés dans les séances |
 | Champs du profil étudiant | Champs du formulaire étudiant |
 | Sauvegarde | Archive .zip du répertoire racine |
-| À propos | Version, logo et apparence (clair, sombre, automatique) |
+| À propos | Version, logo, langue (français / anglais) et apparence (clair, sombre, automatique) |
 
 ### Types de cours
 
@@ -558,6 +558,12 @@ Cliquez sur **Enregistrer** pour garder le nouvel ordre ; il s'applique aussi au
 ### Champs du profil étudiant
 
 Ajoutez, modifiez ou supprimez des champs ; choisissez le type (*Texte, Téléphone, Email, Date, Texte long, Liste déroulante*), le caractère obligatoire et, pour une liste, ses options. Gardez toujours **Prénom** et **Nom** : ils nomment les dossiers sur le disque. Le champ « Statut » pilote la certification ou le transfert de dossier.
+
+### Langue : français ou anglais
+
+ScubaPilot fonctionne en **français** (par défaut) ou en **anglais**. Pour changer : bouton **🌐 English** / **🌐 Français** en bas de la barre de gauche, ou **Paramètres → À propos → Langue / Language**. La page se recharge dans la nouvelle langue. Comme le thème, le choix est propre à **chaque ordinateur**.
+
+En anglais, tout ce que ScubaPilot affiche ou produit change de langue : écrans, messages, **factures**, **rapports de fin de cours**, sommaire des activités, calendrier `.ics` et exports Excel ; les dates et les montants suivent l'usage anglais (`Dec 4, 2026`, `$1,234.50`). **Vos données ne sont jamais traduites** : noms, notes, centres, sites, libellés de vos groupes de prix, pied de page de facture, et le texte de vos modèles d'email restent tels que vous les avez saisis — pour envoyer des courriels en anglais, créez des modèles en anglais. Ce guide reste en français.
 
 ### Apparence : mode clair ou sombre
 

@@ -5,7 +5,8 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-function loadInterface(todayIso) {
+function loadInterface(todayIso, opts) {
+  opts = opts || {};
   // Objet « attrape-tout » : toute propriété, tout appel renvoie le même objet. Suffit pour que le
   // code d'affichage s'exécute sans erreur ; seules les fonctions de calcul nous intéressent.
   const stub = new Proxy(function () {}, {
@@ -21,13 +22,16 @@ function loadInterface(todayIso) {
   });
   const sandbox = {
     console, setTimeout, clearTimeout, setInterval, clearInterval, URL, Blob, TextEncoder, TextDecoder, Intl, Date, Math, JSON, Promise,
-    document: stub, navigator: stub, localStorage: stub, sessionStorage: stub, XMLHttpRequest: stub, FileReader: stub,
+    document: stub, navigator: stub, sessionStorage: stub,
+    localStorage: opts.lang ? { getItem: k => (k === 'scubapilot-lang' ? opts.lang : null), setItem() {}, removeItem() {} } : stub, XMLHttpRequest: stub, FileReader: stub,
     location: { hash: '#/dashboard', origin: 'http://localhost:4531', reload() {} },
     fetch: async () => ({ ok: false, status: 503, json: async () => ({ error: 'TEST' }) }),
     addEventListener() {}, removeEventListener() {}, open: () => stub, scrollTo() {}, alert() {}, confirm: () => true
   };
   sandbox.window = sandbox; sandbox.globalThis = sandbox;
   const ctx = vm.createContext(sandbox);
+  // En anglais, le dictionnaire est chargé avant l'application, comme dans index.html.
+  if (opts.lang === 'en') vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'i18n-en.js'), 'utf8'), ctx, { filename: 'i18n-en.js' });
   const code = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
   vm.runInContext(code, ctx, { filename: 'app.js' });
   const run = src => vm.runInContext(src, ctx);

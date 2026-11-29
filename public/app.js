@@ -1,6 +1,116 @@
 const APP_NAME = 'ScubaPilot';
-const APP_VERSION = '1.24';
+const APP_VERSION = '1.25';
 const APP_RELEASE = 'Novembre 2026';
+
+// ---------- Langue : français (langue d'origine) ou anglais ----------
+// Le texte de l'application est écrit en français ; en anglais, chaque texte affiché est cherché
+// dans le dictionnaire i18n-en.js (clé = texte français, espaces normalisés). Les nombres sont
+// remplacés par « # » pour retrouver les textes qui en contiennent (« Pré 50% » -> « Pré #% »).
+// Les textes avec des noms ou des dates passent par tl('… {nom} …', { nom }) dans le code.
+// Les données saisies (noms, notes, groupes de facture, modèles d'email…) ne sont jamais traduites :
+// leurs conteneurs portent data-no-i18n. Choix propre à chaque ordinateur (comme le thème).
+const LANG_KEY = 'scubapilot-lang';
+const LANG = (() => { try { return localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'fr'; } catch (e) { return 'fr'; } })();
+const LOCALE = LANG === 'en' ? 'en-CA' : 'fr-CA';
+const I18N_DICT = LANG === 'en' && typeof window !== 'undefined' && window.SCUBAPILOT_EN && typeof window.SCUBAPILOT_EN === 'object' ? window.SCUBAPILOT_EN : null;
+const NUM_RE = /\d+(?:[  ,.]\d{3})*(?:[.,]\d+)?/g;
+// Dates (françaises ou anglaises) remplacées par « § » : la même phrase se retrouve dans les deux langues.
+const DATE_RE = new RegExp([
+  '\\b\\d{4}-\\d{2}-\\d{2}\\b', '\\b\\d{2}/\\d{2}/\\d{4}\\b',
+  '\\b\\d{1,2}(?:er)? (?:janv\\.|févr\\.|mars|avr\\.|mai|juin|juil\\.|août|sept\\.|oct\\.|nov\\.|déc\\.|janvier|février|avril|juillet|septembre|octobre|novembre|décembre)(?: \\d{4})?(?![\\wÀ-ÿ])',
+  '\\b(?:janv\\.|févr\\.|mars|avr\\.|mai|juin|juil\\.|août|sept\\.|oct\\.|nov\\.|déc\\.|janvier|février|avril|juillet|septembre|octobre|novembre|décembre) \\d{4}\\b',
+  '\\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\.? \\d{1,2}(?:, \\d{4})?\\b',
+  '\\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\.? \\d{4}\\b'
+].join('|'), 'g');
+function trText(text) {
+  if (!I18N_DICT || text == null || text === '') return text;
+  const s = String(text);
+  const k = s.replace(/\s+/g, ' ').trim();
+  if (!k) return s;
+  let out = I18N_DICT[k];
+  if (out === undefined) {
+    const dates = [], nums = [];
+    const tk = k.replace(DATE_RE, m => { dates.push(m); return '§'; }).replace(NUM_RE, m => { nums.push(m); return '#'; });
+    if ((dates.length || nums.length) && I18N_DICT[tk] !== undefined) {
+      let i = 0, j = 0;
+      out = I18N_DICT[tk].replace(/§/g, () => (i < dates.length ? dates[i++] : '§')).replace(/#/g, () => (j < nums.length ? nums[j++] : '#'));
+    }
+  }
+  if (out === undefined) {
+    // Symbole en tête (« ☐ », « ✅ », « ○ »…) : on traduit le reste.
+    const m = k.match(/^([^\p{L}\p{N}«"(+\-—]+\s)(.+)$/u);
+    if (m) { const y = trText(m[2]); if (y !== m[2]) out = m[1] + y; }
+  }
+  if (out === undefined) {
+    // Texte composé (« Erreur : <message> », « Abandon · 28 nov. ») : le début est traduit à part,
+    // puis le reste (lui-même éventuellement composé). « : » à l'anglaise.
+    const m = k.match(/^(.*?)(\s[:—·;|→]\s)(.*)$/);
+    if (m) {
+      const a = trText(m[1]), b = trText(m[3]);
+      if (a !== m[1] || b !== m[3]) out = a + (m[2] === ' : ' ? ': ' : m[2]) + b;
+    }
+  }
+  if (out === undefined) return s;
+  // garde les espaces autour (texte coupé par des balises)
+  const lead = s.match(/^\s*/)[0], trail = s.match(/\s*$/)[0];
+  return lead + out + trail;
+}
+// tl(gabarit, { nom }) : traduit le gabarit, puis insère les valeurs (jamais traduites).
+function tl(fr, vars) {
+  let s = trText(fr);
+  if (vars) s = String(s).replace(/\{(\w+)\}/g, (m, k) => (vars[k] !== undefined && vars[k] !== null ? vars[k] : m));
+  return s;
+}
+const I18N_ATTRS = ['placeholder', 'title', 'aria-label', 'alt'];
+function i18nSkip(node) {
+  const elx = node.nodeType === 1 ? node : node.parentElement;
+  return !elx || !!elx.closest('[data-no-i18n], script, style, textarea, [contenteditable="true"]');
+}
+function translateTree(root) {
+  if (!I18N_DICT || !root) return;
+  if (root.nodeType === 3) { if (!i18nSkip(root)) { const v = trText(root.nodeValue); if (v !== root.nodeValue) root.nodeValue = v; } return; }
+  if (root.nodeType !== 1 && root.nodeType !== 9 && root.nodeType !== 11) return;
+  const doc = root.ownerDocument || root;
+  const w = doc.createTreeWalker(root, 4 /* SHOW_TEXT */);
+  let n;
+  while ((n = w.nextNode())) {
+    if (!n.nodeValue.trim() || i18nSkip(n)) continue;
+    const v = trText(n.nodeValue);
+    if (v !== n.nodeValue) n.nodeValue = v;
+  }
+  const els = root.querySelectorAll ? [...(root.nodeType === 1 ? [root] : []), ...root.querySelectorAll('[placeholder],[title],[aria-label],[alt]')] : [];
+  els.forEach(e => {
+    if (e.closest('[data-no-i18n]')) return;
+    I18N_ATTRS.forEach(a => { const v = e.getAttribute(a); if (v) { const x = trText(v); if (x !== v) e.setAttribute(a, x); } });
+  });
+}
+// Page complète produite pour impression (facture, rapport, sommaire) : traduite avant d'être ouverte.
+function translateHtmlDoc(html) {
+  if (!I18N_DICT) return html;
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  translateTree(doc.body);
+  doc.title = trText(doc.title);
+  doc.documentElement.setAttribute('lang', 'en');
+  return '<!DOCTYPE html>' + doc.documentElement.outerHTML;
+}
+// Tout ce qui s'affiche dans la page est traduit au fil de l'eau.
+function startI18n() {
+  if (!I18N_DICT) return;
+  document.documentElement.setAttribute('lang', 'en');
+  document.title = trText(document.title);
+  translateTree(document.body);
+  new MutationObserver(muts => {
+    muts.forEach(m => {
+      if (m.type === 'characterData') translateTree(m.target);
+      else if (m.type === 'attributes') { if (!m.target.closest('[data-no-i18n]')) { const v = m.target.getAttribute(m.attributeName); if (v) { const x = trText(v); if (x !== v) m.target.setAttribute(m.attributeName, x); } } }
+      else m.addedNodes.forEach(nd => translateTree(nd));
+    });
+  }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: I18N_ATTRS });
+}
+function setLang(lang) {
+  try { if (lang === 'en') localStorage.setItem(LANG_KEY, 'en'); else localStorage.removeItem(LANG_KEY); } catch (e) {}
+  location.reload();
+}
 
 // ---------- Courriels : copier-coller ----------
 // ScubaPilot n'ouvre plus de logiciel de messagerie : chaque élément d'un courriel (adresses, objet,
@@ -314,7 +424,7 @@ function friendlyError(e) {
   if (raw === 'INVALID_DATE') return 'Date invalide : utilisez le format JJ/MM/AAAA.';
   if (raw === 'CORRUPT_FILE') {
     const f = e.data && e.data.file ? ` (${e.data.file})` : '';
-    return `Un fichier de données est illisible${f}. Rien n'a été modifié, pour ne pas écraser son contenu. Restaurez une version précédente du fichier (clic droit sur le fichier → Historique des versions dans OneDrive) ou depuis une sauvegarde, puis rechargez la page.`;
+    return tl("Un fichier de données est illisible{f}. Rien n'a été modifié, pour ne pas écraser son contenu. Restaurez une version précédente du fichier (clic droit sur le fichier → Historique des versions dans OneDrive) ou depuis une sauvegarde, puis rechargez la page.", { f });
   }
   if (raw === 'INVALID_PATH') return "Nom de dossier invalide : l'opération a été refusée.";
   if (raw === 'INVALID_STUDENT_ID') return "Identifiant d'étudiant invalide.";
@@ -323,7 +433,7 @@ function friendlyError(e) {
   if (raw === 'FILE_TOO_LARGE') return 'Fichier trop volumineux (plus de 8 Go).';
   if (raw === 'DISK_FULL') return "Le disque est plein : le fichier n'a pas été copié.";
   if (raw === 'UPLOAD_ABORTED') return "L'envoi a été interrompu : le fichier n'a pas été copié.";
-  if (raw === 'ROOT_NOT_FOUND') return `Le répertoire racine est introuvable${e.data && e.data.rootDir ? ' (' + e.data.rootDir + ')' : ''}. Vérifiez que OneDrive (ou le disque) est bien disponible.`;
+  if (raw === 'ROOT_NOT_FOUND') return tl('Le répertoire racine est introuvable{r}. Vérifiez que OneDrive (ou le disque) est bien disponible.', { r: e.data && e.data.rootDir ? ' (' + e.data.rootDir + ')' : '' });
   if (raw === 'COURSE_EXISTS') return 'Un cours portant ce nom existe déjà : opération impossible.';
   if (raw === 'COURSE_NOT_FOUND') return "Le cours de cet étudiant n'existe plus : restaurez d'abord le cours depuis la corbeille.";
   if (raw === 'STUDENT_EXISTS') return 'Un étudiant du même nom existe déjà dans ce cours : restauration impossible.';
@@ -333,7 +443,7 @@ function friendlyError(e) {
   if (raw === 'IMPORT_SAME_DIR') return 'Ce dossier est déjà celui des réglages en cours.';
   if (raw === 'NOT_A_COURSE' || raw === 'NOT_A_STUDENT') return "Ce dossier n'est pas un cours ou un étudiant géré par ScubaPilot : il n'a pas été supprimé.";
   if (e instanceof TypeError && /fetch|network/i.test(raw)) return "ScubaPilot ne répond pas : le programme est arrêté. Relancez-le (« Lancer ScubaPilot.bat »), puis rechargez la page.";
-  if (/^[A-Z0-9_]+$/.test(raw)) return `Une erreur est survenue (code : ${raw}). Réessayez.`;
+  if (/^[A-Z0-9_]+$/.test(raw)) return tl('Une erreur est survenue (code : {c}). Réessayez.', { c: raw });
   return raw;
 }
 // Désactive le bouton le temps d'une action réseau asynchrone, pour éviter qu'un double-clic
@@ -359,7 +469,7 @@ function toast(msg, isError) {
   node.setAttribute('role', isError ? 'alert' : 'status');
   const text = document.createElement('span');
   text.className = 'toast-text';
-  text.textContent = msg;
+  text.textContent = trText(msg);
   const close = document.createElement('button');
   close.type = 'button';
   close.className = 'toast-close';
@@ -396,7 +506,7 @@ function slugify(str) {
 function humanDate(iso) {
   if (!iso) return '';
   const d = new Date(iso + 'T00:00:00');
-  return d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' });
+  return d.toLocaleDateString(LANG === 'en' ? 'en-CA' : 'fr-FR', { day: LANG === 'en' ? 'numeric' : '2-digit', month: 'long', year: 'numeric' });
 }
 function progressClass(p) { return p >= 90 ? '' : (p >= 50 ? 'mid' : 'low'); }
 function badgeClass(p) { return p === 100 ? 'ok' : (p >= 50 ? 'warn' : 'bad'); }
@@ -488,7 +598,7 @@ function buildDropZone(uploadUrl, initialFiles, label) {
         files.push(r.filename);
         okCount++;
       } catch (e) {
-        toast(`Échec de l'envoi de "${f.name}" : ` + friendlyError(e), true);
+        toast(tl('Échec de l\'envoi de « {f} »', { f: f.name }) + ' : ' + friendlyError(e), true);
       }
     }
     zone.classList.remove('busy');
@@ -753,7 +863,9 @@ function updateSidebarFooter() {
     ${escapeHtml(APP_NAME)} v${escapeHtml(APP_VERSION)} — ${escapeHtml(APP_RELEASE)}
     ${instructorName ? `<br>${escapeHtml(instructorName)}` : ''}
     <br><button type="button" class="theme-toggle" id="theme-toggle"></button>
+    <button type="button" class="theme-toggle" id="lang-toggle" data-no-i18n title="${LANG === 'en' ? 'Passer en français' : 'Switch to English'}">${LANG === 'en' ? '🌐 Français' : '🌐 English'}</button>
   `;
+  footer.querySelector('#lang-toggle').addEventListener('click', () => setLang(LANG === 'en' ? 'fr' : 'en'));
   footer.querySelector('#theme-toggle').addEventListener('click', () => {
     setThemePref(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
   });
@@ -830,6 +942,7 @@ window.addEventListener('hashchange', route);
   document.querySelectorAll('.sidebar .nav-link').forEach(a => a.addEventListener('click', () => setOpen(false)));
   document.addEventListener('keydown', e => { if (e.key === 'Escape') setOpen(false); });
 })();
+window.addEventListener('DOMContentLoaded', startI18n);
 window.addEventListener('DOMContentLoaded', route);
 
 function renderNoRoot() {
@@ -895,7 +1008,7 @@ function courseIcsEvents(course) {
   return (course.sessions || []).filter(s => s.date).map((s, i) => {
     const site = state.sites.find(x => x.id === s.siteId);
     const buddies = (s.coequipierIds || []).map(id => buddyById(id)).filter(Boolean).map(b => b.name);
-    const desc = [s.notes, buddies.length ? 'Coéquipiers : ' + buddies.join(', ') : '', `Centre : ${centerLabel(course.centerId)}`, students ? `${students} étudiant(s)` : '', 'Cours ' + course.id].filter(Boolean).join('\n');
+    const desc = [s.notes, buddies.length ? trText('Coéquipiers :') + ' ' + buddies.join(', ') : '', trText('Centre :') + ' ' + centerLabel(course.centerId), students ? trText(`${students} étudiant(s)`) : '', trText('Cours') + ' ' + course.id].filter(Boolean).join('\n');
     const lines = ['BEGIN:VEVENT', `UID:${course.id}-${s.date}-${i}@scubapilot`, `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '')}`];
     if (s.timeStart) {
       lines.push(`DTSTART:${d2(s.date)}T${t2(s.timeStart)}`);
@@ -994,7 +1107,7 @@ function buildTodos(courses, extra) {
       let amount = '';
       try { amount = ', ' + fmtMoney(computeInvoice(c, c.invoice).total); } catch (e) {}
       const waiting = since <= 0 ? "Facture soumise aujourd'hui, paiement en attente" : `Paiement en attente depuis ${since} jour(s)`;
-      add(since > 30 ? 2 : (since > 14 ? 1 : 0), '💵', `${waiting} (facture ${c.invoice.number || ''}${amount})`, c.invoice.submittedDate);
+      add(since > 30 ? 2 : (since > 14 ? 1 : 0), '💵', trText(waiting) + ' ' + tl('(facture {n})', { n: (c.invoice.number || '') + amount }), c.invoice.submittedDate);
     }
   }
   // Données : copies en conflit de OneDrive, et sauvegarde trop ancienne (ou jamais faite).
@@ -1049,9 +1162,14 @@ function courseWhen(c) {
 function compactDateRange(sessions) {
   const ds = (sessions || []).map(s => s.date).filter(Boolean).sort();
   if (!ds.length) return '';
-  const f = (iso, opts) => new Date(iso + 'T12:00:00').toLocaleDateString('fr-CA', opts);
+  const f = (iso, opts) => new Date(iso + 'T12:00:00').toLocaleDateString(LOCALE, opts);
   const a = ds[0], b = ds[ds.length - 1];
   if (a === b) return f(a, { day: 'numeric', month: 'short', year: 'numeric' });
+  if (LANG === 'en') {
+    // « Dec 4–11, 2026 », « Nov 30 – Dec 2, 2026 »
+    if (a.slice(0, 7) === b.slice(0, 7)) return `${f(a, { month: 'short', day: 'numeric' })}–${f(b, { day: 'numeric' })}, ${a.slice(0, 4)}`;
+    if (a.slice(0, 4) === b.slice(0, 4)) return `${f(a, { month: 'short', day: 'numeric' })} – ${f(b, { month: 'short', day: 'numeric' })}, ${a.slice(0, 4)}`;
+  }
   if (a.slice(0, 7) === b.slice(0, 7)) return `${f(a, { day: 'numeric' })}–${f(b, { day: 'numeric', month: 'short', year: 'numeric' })}`;
   if (a.slice(0, 4) === b.slice(0, 4)) return `${f(a, { day: 'numeric', month: 'short' })} – ${f(b, { day: 'numeric', month: 'short', year: 'numeric' })}`;
   return `${f(a, { day: 'numeric', month: 'short', year: 'numeric' })} – ${f(b, { day: 'numeric', month: 'short', year: 'numeric' })}`;
@@ -1079,7 +1197,7 @@ function buildStatTiles(s) {
     const inner = `<div class="stat-label">${label}</div><div class="stat-value">${value}</div><div class="stat-sub">${sub}</div>`;
     return href ? `<a class="stat-tile ${cls}" href="${href}">${inner}</a>` : `<div class="stat-tile ${cls}">${inner}</div>`;
   };
-  const postSub = s.postFirst ? `${escapeHtml(courseTypeLabel(s.postFirst.typeCode))} du ${escapeHtml(shortDate(courseDates(s.postFirst).last))}${s.postCount > 1 ? ' et autres' : ''}` : 'aucun';
+  const postSub = s.postFirst ? escapeHtml(tl(s.postCount > 1 ? '{type} du {d} et autres' : '{type} du {d}', { type: courseTypeLabel(s.postFirst.typeCode), d: shortDate(courseDates(s.postFirst).last) })) : 'aucun';
   return el(`<div class="stat-tiles dash-tiles">
     ${tile(s.urgentCount ? 'bad' : (s.todoCount ? 'warn' : 'ok'), 'À faire', s.todoCount, s.urgentCount ? `<span class="urgent-text">dont ${s.urgentCount} urgent${s.urgentCount > 1 ? 's' : ''}</span>` : (s.todoCount ? 'rien d\'urgent' : 'tout est à jour'))}
     ${tile('', 'Cours à venir', s.upcomingCount, s.nextInDays === null ? (s.upcomingCount ? 'dates à planifier' : 'aucun') : (s.nextInDays === 0 ? "le prochain aujourd'hui" : (s.nextInDays === 1 ? 'le prochain demain' : `le prochain dans ${s.nextInDays} jours`)))}
@@ -1158,7 +1276,7 @@ function buildCourseRow(c) {
   `);
   tr.title = c.id;
   tr.addEventListener('click', e => { if (!e.target.closest('a')) location.hash = '#/course/' + encodeURIComponent(c.id); });
-  makeActivatable(tr, 'link', 'Ouvrir le cours ' + courseTypeLabel(c.typeCode) + ' ' + c.id);
+  makeActivatable(tr, 'link', tl('Ouvrir le cours {c}', { c: courseTypeLabel(c.typeCode) + ' ' + c.id }));
   return tr;
 }
 
@@ -1457,7 +1575,7 @@ async function renderInvoices() {
     `;
     box.querySelectorAll('tr.course-row').forEach(tr => {
       tr.addEventListener('click', () => location.hash = '#/course/' + encodeURIComponent(tr.dataset.id));
-      makeActivatable(tr, 'link', 'Ouvrir le cours ' + tr.dataset.id);
+      makeActivatable(tr, 'link', tl('Ouvrir le cours {c}', { c: tr.dataset.id }));
     });
   }
   ['#invl-year', '#invl-center', '#invl-status'].forEach(sel => app.querySelector(sel).addEventListener('change', render));
@@ -1466,7 +1584,7 @@ async function renderInvoices() {
     // Séparateur « ; » et virgule décimale : s'ouvre directement dans Excel en français. BOM pour les accents.
     const num = n => (Math.round(n * 100) / 100).toFixed(2).replace('.', ',');
     const cell = v => { v = String(v == null ? '' : v); return /[";\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-    const head = ['Numéro', 'Date', 'Cours', 'Type de cours', 'Centre', 'Référence', 'Sous-total', 'TPS', 'TVQ', 'Total', 'Statut', 'Soumise le', 'Payée le'];
+    const head = ['Numéro', 'Date', 'Cours', 'Type de cours', 'Centre', 'Référence', 'Sous-total', 'TPS', 'TVQ', 'Total', 'Statut', 'Soumise le', 'Payée le'].map(trText);
     const lines = current.map(r => [r.inv.number || '', r.date, r.c.id, courseTypeLabel(r.c.typeCode), centerLabel(r.centerId), r.inv.ref || '',
       num(r.calc.subtotal), num(r.calc.tps), num(r.calc.tvq), num(r.calc.total), r.st.short, r.inv.submittedDate || '', r.inv.paidDate || ''].map(cell).join(';'));
     const blob = new Blob(['\uFEFF' + [head.join(';'), ...lines].join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
@@ -1488,7 +1606,7 @@ function exportActivitySummary(courses) {
     return db.localeCompare(da); // plus récent en premier
   });
   const totalStudents = rows.reduce((sum, c) => sum + (c.stats ? c.stats.studentCount : 0), 0);
-  const generatedAt = new Date().toLocaleString('fr-FR');
+  const generatedAt = new Date().toLocaleString(LANG === 'en' ? 'en-CA' : 'fr-FR');
   const tableRows = rows.map(c => {
     const sessions = c.sessions || [];
     const dateText = sessions.length
@@ -1525,7 +1643,7 @@ function exportActivitySummary(courses) {
   <div class="print-bar"><button onclick="window.print()">🖨️ Imprimer / Enregistrer en PDF</button></div>
   <h1>Sommaire des activités accomplies</h1>
   ${state.settings.instructorName ? `<div class="muted">${escapeHtml(state.settings.instructorName)}${state.settings.instructorPadi ? ' — ' + escapeHtml(state.settings.instructorPadi) : ''}</div>` : ''}
-  <div class="muted">Généré le ${generatedAt}</div>
+  <div class="muted">${escapeHtml(tl('Généré le {d}', { d: generatedAt }))}</div>
   <div class="summary-badges">
     <div class="badge-box">Cours : <strong>${rows.length}</strong></div>
     <div class="badge-box">Étudiants (total, toutes activités) : <strong>${totalStudents}</strong></div>
@@ -1540,7 +1658,7 @@ function exportActivitySummary(courses) {
   const win = window.open('', '_blank');
   if (!win) { toast('Le navigateur a bloqué l\'ouverture du rapport. Autorisez les popups pour ce site puis réessayez.', true); return; }
   win.document.open();
-  win.document.write(html);
+  win.document.write(translateHtmlDoc(html));
   win.document.close();
 }
 
@@ -2119,7 +2237,7 @@ function renderEmailBatch(box, course, type, tpl) {
     wireCopyButtons(item);
     wireSentButton(item.querySelector('.em-sent'), async () => {
       await logMailSent(course, [c.student], { date: todayISO(), kind: 'individuel', template: tpl.name || '', subject: item.querySelector('.em-subject').value });
-      toast(`Envoi noté pour ${c.student.firstName} ${c.student.lastName}`);
+      toast(tl('Envoi noté pour {nom}', { nom: c.student.firstName + ' ' + c.student.lastName }));
     });
     box.appendChild(item);
   });
@@ -2243,7 +2361,7 @@ function reportDocLine(entry, docDef, ctx) {
 function buildReportHtml(course, type) {
   const sessions = (course.sessions || []).slice().sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.timeStart || '').localeCompare(b.timeStart || ''));
   const stats = computeOverallStats(course, type);
-  const generatedAt = new Date().toLocaleString('fr-FR');
+  const generatedAt = new Date().toLocaleString(LANG === 'en' ? 'en-CA' : 'fr-FR');
   const totalDuration = totalSessionsDuration(sessions);
 
   const sessionsRows = sessions.length ? sessions.map(sess => `
@@ -2285,7 +2403,7 @@ function buildReportHtml(course, type) {
     const postItems = (type.postDocs || []).map(d => reportDocLine(s.postDocs && s.postDocs[d.id], d, docCtx(course, s))).join('');
     return `
       <div class="student-card">
-        <h3>${escapeHtml(s.firstName)} ${escapeHtml(s.lastName)} <span class="pct">Pré ${prePct}% · Post ${postPct}%${studentHasCertification(s) ? ` · ${s.certificationConfirmed ? '✅ Certifié' : '❌ Non certifié'}${s.certifyingInstructorId ? ' (' + escapeHtml(buddyLabelById(s.certifyingInstructorId)) + ')' : ''}` : ` · ${s.fileTransferred ? '📁 Dossier transféré' : '📁 Dossier non transféré'}`}</span></h3>
+        <h3>${escapeHtml(s.firstName)} ${escapeHtml(s.lastName)} <span class="pct">Pré ${prePct}% · Post ${postPct}%${studentHasCertification(s) ? ` · ${s.certificationConfirmed ? '✅ Certifié' : '❌ Non certifié'}${s.certifyingInstructorId ? ' <span data-no-i18n>(' + escapeHtml(buddyLabelById(s.certifyingInstructorId)) + ')</span>' : ''}` : ` · ${s.fileTransferred ? '📁 Dossier transféré' : '📁 Dossier non transféré'}`}</span></h3>
         <div class="student-info">${infoLines || '<span class="muted">Aucune coordonnée renseignée</span>'}</div>
         ${s.note && s.note.trim() ? `<div class="student-note-print"><strong>Notes :</strong> ${escapeHtml(s.note).replace(/\n/g, '<br>')}</div>` : ''}
         <div class="two-col-print">
@@ -2343,7 +2461,7 @@ function buildReportHtml(course, type) {
   <div class="header-meta">Centre mandataire : ${escapeHtml(centerLabel(course.centerId))}</div>
   ${instructorLine1.trim() ? `<div class="header-meta">Instructeur : ${instructorLine1}</div>` : ''}
   ${contactBits ? `<div class="header-meta">${contactBits}</div>` : ''}
-  <div class="header-meta muted">Rapport généré le ${generatedAt}</div>
+  <div class="header-meta muted">${escapeHtml(tl('Rapport généré le {d}', { d: generatedAt }))}</div>
   ${course.notes ? `<div class="header-meta"><strong>Notes :</strong> ${escapeHtml(course.notes)}</div>` : ''}
 
   <div class="summary-badges">
@@ -2380,7 +2498,7 @@ function exportReport(course, type) {
     return;
   }
   win.document.open();
-  win.document.write(html);
+  win.document.write(translateHtmlDoc(html));
   win.document.close();
 }
 
@@ -2400,16 +2518,18 @@ function normBilling(b) {
   b.counter = b.counter || { year: 0, last: 0 };
   return b;
 }
-function fmtNum(n) { return String(Math.round(n * 10000) / 10000).replace('.', ','); }
+function fmtNum(n) { const s = String(Math.round(n * 10000) / 10000); return LANG === 'en' ? s : s.replace('.', ','); }
 function fmtMoney(n) {
   const cur = (state.billing && state.billing.currency) || 'CAD';
   const sym = (cur === 'CAD' || cur === 'USD') ? '$' : cur;
-  return (Number(n) || 0).toLocaleString('fr-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ' + sym;
+  const num = (Number(n) || 0).toLocaleString(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (LANG === 'en' && sym === '$') return (Number(n) < 0 ? '-$' + num.replace('-', '') : '$' + num);
+  return num + ' ' + sym;
 }
 // Suivi de la facture : brouillon -> soumise (date) -> payée (date). Dates ISO stockées dans course.invoice.
 function shortDate(iso) {
   if (!iso) return '';
-  return new Date(iso + 'T00:00:00').toLocaleDateString('fr-CA', { day: 'numeric', month: 'short', year: 'numeric' });
+  return new Date(iso + 'T00:00:00').toLocaleDateString(LOCALE, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 function invoiceStatus(course) {
   // Un cours marqué « non facturé » (billable === false) sort du suivi : ni rappel, ni total.
@@ -2449,7 +2569,7 @@ function findPriceList(centerId, typeCode, lists) {
   return { list: best, level: bs };
 }
 function priceListLabel(l) {
-  return `${l.centerId ? centerLabel(l.centerId) : 'Tous les centres'} — ${l.typeCode ? courseTypeLabel(l.typeCode) : 'tous les cours'}`;
+  return `${l.centerId ? centerLabel(l.centerId) : trText('Tous les centres')} — ${l.typeCode ? courseTypeLabel(l.typeCode) : trText('tous les cours')}`;
 }
 function pickPriceGroups(centerId, typeCode, forced) {
   const best = forced || findPriceList(centerId, typeCode).list;
@@ -2464,8 +2584,8 @@ function defaultInvoice(course) {
   let range = '';
   if (sessions.length) {
     range = sessions.length === 1 || sessions[0].date === sessions[sessions.length - 1].date
-      ? ' du ' + humanDate(sessions[0].date)
-      : ' du ' + humanDate(sessions[0].date) + ' au ' + humanDate(sessions[sessions.length - 1].date);
+      ? ' ' + tl('du {d}', { d: humanDate(sessions[0].date) })
+      : ' ' + tl('du {d1} au {d2}', { d1: humanDate(sessions[0].date), d2: humanDate(sessions[sessions.length - 1].date) });
   }
   const names = courseInstructors(course).map(b => b.name).filter(Boolean);
   const assign = {};
@@ -2478,7 +2598,7 @@ function defaultInvoice(course) {
     instructorCount: n,
     groups, assign, listNames: true,
     tps: false, tvq: false, showLogo: true, showStamp: true,
-    note: names.filter(x => x.trim().toLowerCase() !== (state.settings.instructorName || '').trim().toLowerCase()).length ? `Cours ${courseTypeLabel(course.typeCode)} avec ${names.filter(x => x.trim().toLowerCase() !== (state.settings.instructorName || '').trim().toLowerCase()).join(', ')}` : '',
+    note: names.filter(x => x.trim().toLowerCase() !== (state.settings.instructorName || '').trim().toLowerCase()).length ? tl('Cours {type} avec {noms}', { type: courseTypeLabel(course.typeCode), noms: names.filter(x => x.trim().toLowerCase() !== (state.settings.instructorName || '').trim().toLowerCase()).join(', ') }) : '',
     extras: [], kmNote: '', submittedDate: '', paidDate: '', groupsEdited: false
   };
 }
@@ -2530,36 +2650,36 @@ function invoiceInnerHtml(course, inv, calc, base) {
   const fromBits = [s.instructorPadi, s.instructorAddress, [s.instructorPhone, s.instructorEmail].filter(Boolean).join(' · ')].filter(Boolean);
   const stamp = inv.showStamp && state.stamp ? `<img class="inv-stamp" src="${state.stamp}" alt="Étampe">` : '';
   const rows = calc.lines.filter(l => l.count > 0 || calc.lines.length === 1).map(l => `
-    <tr><td><b>${escapeHtml(l.g.label)}</b>${inv.listNames && l.members.length ? `<div class="names">${l.members.map(m => escapeHtml(m.firstName + ' ' + m.lastName)).join(', ')}</div>` : ''}</td>
+    <tr><td data-no-i18n><b>${escapeHtml(l.g.label)}</b>${inv.listNames && l.members.length ? `<div class="names">${l.members.map(m => escapeHtml(m.firstName + ' ' + m.lastName)).join(', ')}</div>` : ''}</td>
     <td class="c">${l.count} × ${fmtNum(l.share)}</td><td class="r">${fmtMoney(l.price)}</td><td class="r">${fmtMoney(l.total)}</td></tr>`).join('');
-  const extraRows = calc.extras.filter(x => x.label || x.amount).map(x => `<tr><td>${escapeHtml(x.label)}</td><td class="c">1</td><td class="r">${fmtMoney(x.amount)}</td><td class="r">${fmtMoney(x.amount)}</td></tr>`).join('');
-  const taxRow = (on, t, amt) => on ? `<tr><td>${escapeHtml(t.label)} (${fmtNum(t.rate)} %)</td><td class="r">${fmtMoney(amt)}</td></tr>` : '';
+  const extraRows = calc.extras.filter(x => x.label || x.amount).map(x => `<tr><td data-no-i18n>${escapeHtml(x.label)}</td><td class="c">1</td><td class="r">${fmtMoney(x.amount)}</td><td class="r">${fmtMoney(x.amount)}</td></tr>`).join('');
+  const taxRow = (on, t, amt) => on ? `<tr><td data-no-i18n>${escapeHtml(t.label)} (${fmtNum(t.rate)} %)</td><td class="r">${fmtMoney(amt)}</td></tr>` : '';
   const anyTax = !!(inv.tps || inv.tvq);
   return `<div class="inv-sheet">
     <div class="inv-head">
-      <div class="inv-from"><b>${escapeHtml(s.instructorName || '')}</b>${fromBits.map(b => '<div>' + escapeHtml(b) + '</div>').join('')}</div>
+      <div class="inv-from" data-no-i18n><b>${escapeHtml(s.instructorName || '')}</b>${fromBits.map(b => '<div>' + escapeHtml(b) + '</div>').join('')}</div>
       <div class="inv-right">${inv.showLogo ? `<img class="inv-logo" src="${base}logo.svg" alt="">` : ''}</div>
     </div>
     <div class="inv-head" style="margin-top:14px;align-items:flex-end">
       <div class="inv-title">FACTURE</div>
       <div class="inv-meta inv-right">Date : ${escapeHtml(humanDate(inv.date))}<br>N° : ${escapeHtml(inv.number)}</div>
     </div>
-    <div class="inv-client"><small>CLIENT</small>${center ? `<b>${escapeHtml(center.name)}</b>
+    <div class="inv-client"><small>CLIENT</small>${center ? `<div data-no-i18n><b>${escapeHtml(center.name)}</b>
       ${center.contactName ? `<div>Att. : ${escapeHtml(center.contactName)}</div>` : ''}
       ${center.address ? `<div>${escapeHtml(center.address)}</div>` : ''}
       ${center.phone ? `<div>${escapeHtml(center.phone)}</div>` : ''}
-      ${center.taxId ? `<div>${escapeHtml(center.taxId)}</div>` : ''}` : '<i>(centre non défini)</i>'}</div>
-    ${inv.ref ? `<div class="inv-ref"><b>Réf. Cours :</b> ${escapeHtml(inv.ref)}</div>` : ''}
+      ${center.taxId ? `<div>${escapeHtml(center.taxId)}</div>` : ''}</div>` : '<i>(centre non défini)</i>'}</div>
+    ${inv.ref ? `<div class="inv-ref"><b>Réf. Cours :</b> <span data-no-i18n>${escapeHtml(inv.ref)}</span></div>` : ''}
     <table><thead><tr><th>Descriptions / Noms étudiants</th><th class="c">Nombre étudiants</th><th class="r">Prix unitaire</th><th class="r">Total</th></tr></thead>
     <tbody>${rows}${extraRows}</tbody></table>
-    ${inv.note ? `<div class="inv-note">${escapeHtml(inv.note)}</div>` : ''}
-    ${inv.kmNote ? `<div class="inv-note">${escapeHtml(inv.kmNote)}</div>` : ''}
+    ${inv.note ? `<div class="inv-note" data-no-i18n>${escapeHtml(inv.note)}</div>` : ''}
+    ${inv.kmNote ? `<div class="inv-note" data-no-i18n>${escapeHtml(inv.kmNote)}</div>` : ''}
     <div class="inv-totals"><table>
       ${anyTax ? `<tr><td>SOUS-TOTAL</td><td class="r">${fmtMoney(calc.subtotal)}</td></tr>` : ''}
       ${taxRow(inv.tps, state.billing.taxes.tps, calc.tps)}${taxRow(inv.tvq, state.billing.taxes.tvq, calc.tvq)}
       <tr class="grand"><td>TOTAL</td><td class="r">${fmtMoney(calc.total)}</td></tr></table></div>
     ${stamp}
-    <div class="inv-foot">${escapeHtml(state.billing.footer || '')}</div>
+    <div class="inv-foot" data-no-i18n>${escapeHtml(state.billing.footer || '')}</div>
   </div>`;
 }
 
@@ -2594,7 +2714,7 @@ async function openInvoiceForm(course, type) {
   function build() {
     app.innerHTML = '';
     const centerOpts = state.centers.map(c => `<option value="${escapeHtml(c.id)}" ${c.id === inv.centerId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
-    const groupOpts = inv.groups.map(g => `<option value="${g.id}">${escapeHtml(g.label)}</option>`).join('') + `<option value="${NOT_BILLED}">— Non facturé —</option>`;
+    const groupOpts = inv.groups.map(g => `<option value="${g.id}" data-no-i18n>${escapeHtml(g.label)}</option>`).join('') + `<option value="${NOT_BILLED}">— Non facturé —</option>`;
     const page = el(`<div>
       <style>${INVOICE_CSS}.inv-edit input{width:100%;box-sizing:border-box}.inv-edit td:first-child{min-width:120px}.inv-edit td:nth-child(5){white-space:nowrap}.inv-edit th{font-size:11px}.inv-edit td{padding:3px}.inv-grid{display:grid;grid-template-columns:minmax(460px,600px) minmax(0,1fr);gap:20px;align-items:start}.inv-preview{border:1px solid var(--border,#b8c6d0);box-shadow:0 2px 8px rgba(19,41,61,.12);overflow:auto}@media(max-width:1100px){.inv-grid{grid-template-columns:1fr}}</style>
       <button class="btn secondary small" id="inv-back">← Retour au cours</button>
@@ -2622,7 +2742,7 @@ async function openInvoiceForm(course, type) {
         </div>
         <div class="card"><h3>3 · Étudiants (issus du cours)</h3>
           ${(course.students || []).length ? '' : '<p class="muted">Aucun étudiant dans ce cours.</p>'}
-          <div id="inv-students">${(course.students || []).map(s => `<div class="row" style="align-items:center;margin-bottom:4px"><div>${escapeHtml(s.firstName + ' ' + s.lastName)}${studentInactive(s) ? ` <span class="tag-status part-tag" title="${escapeHtml(s.participation.reason || '')}">${escapeHtml(participationText(s))}</span>${inv.assign[s.folder] === NOT_BILLED ? '' : ' <span class="muted small">facturé quand même</span>'}` : ''}</div><div><select class="inv-assign" aria-label="Groupe de ${escapeHtml(s.firstName + ' ' + s.lastName)}" data-folder="${escapeHtml(s.folder)}">${groupOpts}</select></div></div>`).join('')}</div>
+          <div id="inv-students">${(course.students || []).map(s => `<div class="row" style="align-items:center;margin-bottom:4px"><div>${escapeHtml(s.firstName + ' ' + s.lastName)}${studentInactive(s) ? ` <span class="tag-status part-tag" title="${escapeHtml(s.participation.reason || '')}">${escapeHtml(participationText(s))}</span>${inv.assign[s.folder] === NOT_BILLED ? '' : ' <span class="muted small">facturé quand même</span>'}` : ''}</div><div><select class="inv-assign" aria-label="${escapeHtml(tl('Groupe de {nom}', { nom: s.firstName + ' ' + s.lastName }))}" data-folder="${escapeHtml(s.folder)}">${groupOpts}</select></div></div>`).join('')}</div>
           <label class="checklist-item"><input type="checkbox" id="inv-names" ${inv.listNames ? 'checked' : ''}> Lister les noms sous chaque groupe</label>
         </div>
         <div class="card"><h3>4 · Options</h3>
@@ -2723,8 +2843,8 @@ async function openInvoiceForm(course, type) {
       const who = `${escapeHtml(inv.centerId ? centerLabel(inv.centerId) : 'ce centre')} — ${escapeHtml(courseTypeLabel(course.typeCode))}`;
       const msg = found.level === 3 ? ''
         : found.level < 0 ? `⚠ Aucune grille de tarifs pour <strong>${who}</strong> : les groupes ci-dessous sont à remplir à la main.`
-        : `⚠ Pas de grille propre à <strong>${who}</strong> : les tarifs viennent de la grille « ${escapeHtml(priceListLabel(found.list))} ».`;
-      box.innerHTML = `${msg ? `<p class="hint-warn" style="margin:10px 0 0">${msg} Pour ne plus avoir à les saisir, créez la grille dans <a href="#/settings">Paramètres → Facturation → Grilles de tarifs</a>.</p>` : ''}
+        : `⚠ ${escapeHtml(tl('Pas de grille propre à {qui}', { qui: (inv.centerId ? centerLabel(inv.centerId) : tl('ce centre')) + ' — ' + courseTypeLabel(course.typeCode) }))} : ${escapeHtml(tl('les tarifs viennent de la grille « {g} ».', { g: priceListLabel(found.list) }))}`;
+      box.innerHTML = `${msg ? `<p class="hint-warn" style="margin:10px 0 0"><span>${msg}</span> Pour ne plus avoir à les saisir, créez la grille dans <a href="#/settings">Paramètres → Facturation → Grilles de tarifs</a>.</p>` : ''}
         ${all.length ? `<div style="margin-top:10px;max-width:520px"><label for="inv-pick-grid">Partir d'une autre grille de tarifs</label>
           <select id="inv-pick-grid"><option value="">— Choisir une grille —</option>${all.map((l, i) => `<option value="${i}">${escapeHtml(priceListLabel(l))} : ${escapeHtml(l.groups.map(g => `${g.label} ${fmtMoney(Number(g.price) || 0)}`).join(' · '))}</option>`).join('')}</select></div>` : ''}`;
       const sel = box.querySelector('#inv-pick-grid');
@@ -2735,7 +2855,7 @@ async function openInvoiceForm(course, type) {
         Object.keys(inv.assign).forEach(k => { if (inv.assign[k] !== NOT_BILLED && !inv.groups.some(g => g.id === inv.assign[k])) inv.assign[k] = inv.groups[0].id; });
         inv.groupsEdited = true;
         build();
-        toast('Groupes copiés depuis la grille « ' + priceListLabel(all[Number(sel.value)]) + ' » : vérifiez les prix, puis choisissez le groupe de chaque étudiant.');
+        toast(tl('Groupes copiés depuis la grille « {g} » : vérifiez les prix, puis choisissez le groupe de chaque étudiant.', { g: priceListLabel(all[Number(sel.value)]) }));
       });
     })();
     page.querySelector('#inv-icount').addEventListener('change', e => {
@@ -2826,7 +2946,7 @@ body{margin:0;background:#e9eef2}.print-bar{padding:12px;text-align:center}.prin
 ${invoiceInnerHtml(course, inv, calc, location.origin + '/')}</body></html>`;
   const win = window.open('', '_blank');
   if (!win) { toast('Le navigateur a bloqué l\'ouverture de la facture. Autorisez les popups pour ce site puis réessayez.', true); return; }
-  win.document.open(); win.document.write(html); win.document.close();
+  win.document.open(); win.document.write(translateHtmlDoc(html)); win.document.close();
 }
 
 // Onglet actif de la fiche de cours, conservé au niveau du module pour survivre aux rafraîchissements
@@ -2957,7 +3077,7 @@ async function renderCourseDetail(id) {
   document.getElementById('delete-course-btn').addEventListener('click', async () => {
     const ok = await showConfirmModal({
       title: 'Supprimer ce cours ?',
-      message: `Le cours <strong>${escapeHtml(course.id)}</strong> et tous ses dossiers d'étudiants (documents inclus) seront déplacés dans la <strong>corbeille</strong> de ScubaPilot. Vous pourrez le restaurer depuis Paramètres → Corbeille.`,
+      message: tl("Le cours <strong>{c}</strong> et tous ses dossiers d'étudiants (documents inclus) seront déplacés dans la <strong>corbeille</strong> de ScubaPilot. Vous pourrez le restaurer depuis Paramètres → Corbeille.", { c: escapeHtml(course.id) }),
       requireTypeText: course.id
     });
     if (!ok) return;
@@ -3092,8 +3212,8 @@ async function renderStudentsDirectory() {
   let current = [];
   const chip = i => {
     const st = CERT_STATES[i.state];
-    const when = i.first ? new Date(i.first + 'T12:00:00').toLocaleDateString('fr-CA', { month: 'short', year: 'numeric' }) : 'sans date';
-    const tip = `${courseTypeLabel(i.typeCode)} — ${i.first ? humanDate(i.first) : 'aucune séance'} — ${st.label}${i.state === 'certified' && i.certifiedBy ? ' par ' + buddyLabelById(i.certifiedBy) : ''}${i.state === 'courseonly' ? (i.fileTransferred ? ' (dossier transféré)' : ' (dossier non transféré)') : ''}${i.state === 'dropped' ? ' — ' + i.dropLabel : ''}`;
+    const when = i.first ? new Date(i.first + 'T12:00:00').toLocaleDateString(LOCALE, { month: 'short', year: 'numeric' }) : 'sans date';
+    const tip = `${courseTypeLabel(i.typeCode)} — ${i.first ? humanDate(i.first) : 'aucune séance'} — ${trText(st.label)}${i.state === 'certified' && i.certifiedBy ? ' ' + tl('par {nom}', { nom: buddyLabelById(i.certifiedBy) }) : ''}${i.state === 'courseonly' ? (i.fileTransferred ? ' (dossier transféré)' : ' (dossier non transféré)') : ''}${i.state === 'dropped' ? ' — ' + i.dropLabel : ''}`;
     const byMe = i.state === 'certified' && i.certifiedByMe;
     return `<a class="cert-chip ${st.cls}${byMe ? ' mine' : ''}" href="#/course/${encodeURIComponent(i.courseId)}" title="${escapeHtml(tip)}">${byMe ? '★' : st.icon} <strong>${escapeHtml(i.typeCode)}</strong> ${escapeHtml(when)}${i.state === 'certified' && !byMe ? ' <span class="chip-by">' + escapeHtml(i.certifiedBy ? (buddyById(i.certifiedBy) || {}).name || 'autre' : 'non précisé') + '</span>' : ''}</a>`;
   };
@@ -3133,7 +3253,7 @@ async function renderStudentsDirectory() {
     if (!current.length) { toast('Aucun étudiant à exporter', true); return; }
     const cell = v => { v = String(v == null ? '' : v); return /[";\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
     const list = (p, st) => p.items.filter(i => i.state === st).map(i => `${courseTypeLabel(i.typeCode)} (${i.last || i.first || 'sans date'}${st === 'certified' ? ', ' + (i.certifiedByMe ? 'par moi' : (i.certifiedBy ? (buddyById(i.certifiedBy) || {}).name || 'autre' : 'certificateur non précisé')) : ''})`).join(', ');
-    const head = ['Nom', 'Prénom', 'Courriel', 'Téléphone', 'Date de naissance', 'Nombre de cours', 'Certifications confirmées', 'À confirmer', 'À venir / en cours', 'Cours seulement', 'Abandon / non admissible', 'Dernier cours', 'Centre du dernier cours'];
+    const head = ['Nom', 'Prénom', 'Courriel', 'Téléphone', 'Date de naissance', 'Nombre de cours', 'Certifications confirmées', 'À confirmer', 'À venir / en cours', 'Cours seulement', 'Abandon / non admissible', 'Dernier cours', 'Centre du dernier cours'].map(trText);
     const lines = current.map(p => [p.lastName, p.firstName, p.email, p.phone, p.birthDate, p.items.length, list(p, 'certified'), list(p, 'toconfirm'), list(p, 'pending'), list(p, 'courseonly'), list(p, 'dropped'),
       p.lastDate, p.lastCenterId ? centerLabel(p.lastCenterId) : ''].map(cell).join(';'));
     const blob = new Blob(['﻿' + [head.join(';'), ...lines].join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
@@ -3265,13 +3385,13 @@ async function renderStudentProfile(key) {
         ${records.length > 1 ? '<td style="text-align:right"><button class="btn secondary small" data-act="detach" title="Ce cours a été suivi par quelqu\'un d\'autre (un homonyme) : le sortir de cette fiche">Détacher</button></td>' : ''}
       </tr>
     `);
-    if (course) { tr.addEventListener('click', () => location.hash = '#/course/' + encodeURIComponent(course.id)); makeActivatable(tr, 'link', 'Ouvrir le cours ' + course.id); }
+    if (course) { tr.addEventListener('click', () => location.hash = '#/course/' + encodeURIComponent(course.id)); makeActivatable(tr, 'link', tl('Ouvrir le cours {c}', { c: course.id })); }
     const detachBtn = tr.querySelector('[data-act=detach]');
     if (detachBtn && course) detachBtn.addEventListener('click', async ev => {
       ev.stopPropagation();
       const ok = await showConfirmModal({
         title: 'Détacher ce cours de la fiche ?',
-        message: `Le cours <strong>${escapeHtml(courseTypeLabel(course.typeCode))}</strong>${firstDate ? ' du ' + escapeHtml(humanDate(firstDate)) : ''} sera sorti de cette fiche : ScubaPilot considérera qu'il a été suivi par une <strong>autre personne</strong> du même nom. Rien n'est supprimé, et vous pourrez fusionner les deux fiches plus tard.`,
+        message: tl("Le cours <strong>{c}</strong>{d} sera sorti de cette fiche : ScubaPilot considérera qu'il a été suivi par une <strong>autre personne</strong> du même nom. Rien n'est supprimé, et vous pourrez fusionner les deux fiches plus tard.", { c: escapeHtml(courseTypeLabel(course.typeCode)), d: firstDate ? ' ' + escapeHtml(tl('du {d}', { d: humanDate(firstDate) })) : '' }),
         confirmText: 'Détacher', neutral: true
       });
       if (!ok) return;
@@ -3313,7 +3433,7 @@ async function renderStudentProfile(key) {
       const pn = others[Number(btn.dataset.merge)];
       const ok = await showConfirmModal({
         title: 'Fusionner ces deux fiches ?',
-        message: `Les ${pn.records.length} cours de l'autre fiche (${escapeHtml(personHint(pn))}) rejoindront l'historique de cette fiche. Aucun dossier n'est déplacé ni supprimé. Vous pourrez détacher un cours ensuite si c'était une erreur.`,
+        message: tl("Les {n} cours de l'autre fiche ({h}) rejoindront l'historique de cette fiche. Aucun dossier n'est déplacé ni supprimé. Vous pourrez détacher un cours ensuite si c'était une erreur.", { n: pn.records.length, h: escapeHtml(personHint(pn)) }),
         confirmText: 'Fusionner', neutral: true
       });
       if (!ok) return;
@@ -3549,7 +3669,7 @@ function buildStudentDetails(course, type, s) {
     <div class="student-note">
       <h3>Notes <span class="muted student-note-status" aria-live="polite"></span></h3>
       <label for="student-note-${escapeHtml(s.folder)}" class="muted">Notes personnelles sur cet étudiant, pour ce cours (enregistrées automatiquement)</label>
-      <textarea id="student-note-${escapeHtml(s.folder)}" class="student-note-input" rows="3" placeholder="Ex. : à l'aise dans l'eau, appréhension pour la vidange du masque, allergie, rappeler le 15 octobre…">${escapeHtml(s.note || '')}</textarea>
+      <textarea id="student-note-${escapeHtml(s.folder)}" class="student-note-input" rows="3" placeholder="Ex. : à l'aise dans l'eau, appréhension pour la vidange du masque, allergie, à rappeler avant la piscine…">${escapeHtml(s.note || '')}</textarea>
     </div>
     ${studentHasCertification(s) ? `
     <div class="certif-final">
@@ -3611,7 +3731,7 @@ function buildStudentDetails(course, type, s) {
           toast('Participation enregistrée. La facture de ce cours est déjà soumise : elle n\'a pas été modifiée — vérifiez-la si besoin.', true);
         } else if (applyParticipationToInvoice(course, course.invoice)) {
           await api('PUT', `/api/courses/${encodeURIComponent(course.id)}`, { invoice: course.invoice });
-          toast(participation ? `${s.firstName} ${s.lastName} : ${PARTICIPATION[stateVal].label} — retiré(e) de la facture` : `${s.firstName} ${s.lastName} : de nouveau actif(ve) — remis(e) dans la facture`);
+          toast(participation ? tl('{nom} : {etat} — retiré(e) de la facture', { nom: s.firstName + ' ' + s.lastName, etat: trText(PARTICIPATION[stateVal].label) }) : tl('{nom} : de nouveau actif(ve) — remis(e) dans la facture', { nom: s.firstName + ' ' + s.lastName }));
         } else toast('Participation enregistrée');
       } else toast('Participation enregistrée');
       await route();
@@ -3619,17 +3739,17 @@ function buildStudentDetails(course, type, s) {
   });
   const mailBtn = wrap.querySelector('[data-act=mail]');
   if (mailBtn) mailBtn.addEventListener('click', () => showMailModal({
-    title: `Courriel à ${s.firstName} ${s.lastName}`, to: s.email, cc: courseCcList(course).join(', '), subject: mailSubject, bodyHtml: mailBodyHtml,
+    title: tl('Courriel à {nom}', { nom: s.firstName + ' ' + s.lastName }), to: s.email, cc: courseCcList(course).join(', '), subject: mailSubject, bodyHtml: mailBodyHtml,
     note: tpl ? '' : "Aucun modèle d'email n'est associé à ce cours : choisissez-en un dans l'onglet « Documents & communications » pour préremplir l'objet et le message.",
     action: { label: '✔ Marquer comme envoyé', run: async () => {
       await logMailSent(course, [s], { date: todayISO(), kind: 'individuel', template: tpl ? tpl.name : '', subject: mailSubject });
-      toast(`Envoi noté pour ${s.firstName} ${s.lastName}`);
+      toast(tl('Envoi noté pour {nom}', { nom: s.firstName + ' ' + s.lastName }));
     } }
   }));
   wrap.querySelector('[data-act=delete-student]').addEventListener('click', async () => {
     const ok = await showConfirmModal({
       title: 'Supprimer cet étudiant ?',
-      message: `Le dossier de <strong>${escapeHtml(s.firstName)} ${escapeHtml(s.lastName)}</strong> (et tous ses documents) sera retiré de ce cours et déplacé dans la <strong>corbeille</strong> de ScubaPilot. Vous pourrez le restaurer depuis Paramètres → Corbeille.`,
+      message: tl("Le dossier de <strong>{nom}</strong> (et tous ses documents) sera retiré de ce cours et déplacé dans la <strong>corbeille</strong> de ScubaPilot. Vous pourrez le restaurer depuis Paramètres → Corbeille.", { nom: escapeHtml(s.firstName + ' ' + s.lastName) }),
       requireTypeText: s.lastName
     });
     if (!ok) return;
@@ -4060,7 +4180,7 @@ function renderAddStudentForm(course, type) {
           if (!(e.data && e.data.error === 'STUDENT_EXISTS' && e.data.homonym)) throw e;
           const ok = await showConfirmModal({
             title: 'Un homonyme dans ce cours ?',
-            message: `Un étudiant nommé <strong>${escapeHtml(payload.firstName)} ${escapeHtml(payload.lastName)}</strong> est déjà inscrit à ce cours. S'agit-il d'une <strong>autre personne</strong> qui porte le même nom ?`,
+            message: tl("Un étudiant nommé <strong>{nom}</strong> est déjà inscrit à ce cours. S'agit-il d'une <strong>autre personne</strong> qui porte le même nom ?", { nom: escapeHtml(payload.firstName + ' ' + payload.lastName) }),
             confirmText: "Oui, c'est quelqu'un d'autre : l'ajouter", neutral: true
           });
           if (!ok) return;
@@ -4345,7 +4465,7 @@ function buildEmailTemplatesCard() {
       `);
       row.querySelector('[data-act=edit]').addEventListener('click', () => showForm(t));
       row.querySelector('[data-act=del]').addEventListener('click', async () => {
-        if (!(await confirmDelete(`Supprimer le modèle "${t.name}" ?`))) return;
+        if (!(await confirmDelete(tl('Supprimer le modèle « {x} » ?', { x: t.name })))) return;
         state.emailTemplates = state.emailTemplates.filter(x => x.id !== t.id);
         await api('PUT', '/api/email-templates', state.emailTemplates);
         toast('Modèle supprimé');
@@ -4436,7 +4556,7 @@ function buildBuddiesCard() {
       `);
       row.querySelector('[data-act=edit]').addEventListener('click', () => showForm(b));
       row.querySelector('[data-act=del]').addEventListener('click', async () => {
-        if (!(await confirmDelete(`Supprimer "${b.name}" de la liste des coéquipiers ?`))) return;
+        if (!(await confirmDelete(tl('Supprimer « {x} » de la liste des coéquipiers ?', { x: b.name })))) return;
         state.buddies = state.buddies.filter(x => x.id !== b.id);
         await api('PUT', '/api/buddies', state.buddies);
         toast('Coéquipier supprimé');
@@ -4525,7 +4645,7 @@ function buildCentersCard() {
       `);
       row.querySelector('[data-act=edit]').addEventListener('click', () => showForm(c));
       row.querySelector('[data-act=del]').addEventListener('click', async () => {
-        if (!(await confirmDelete(`Supprimer le centre "${c.name}" ?`))) return;
+        if (!(await confirmDelete(tl('Supprimer le centre « {x} » ?', { x: c.name })))) return;
         state.centers = state.centers.filter(x => x.id !== c.id);
         await api('PUT', '/api/centers', state.centers);
         toast('Centre supprimé');
@@ -4870,7 +4990,7 @@ function buildCourseTypesCard() {
       `);
       row.querySelector('[data-act=edit]').addEventListener('click', () => showForm(t));
       row.querySelector('[data-act=del]').addEventListener('click', async () => {
-        if (!(await confirmDelete(`Supprimer le type de cours "${t.label}" ? Les cours déjà créés avec ce type conservent leurs données, mais ce type ne sera plus proposé pour un nouveau cours.`))) return;
+        if (!(await confirmDelete(tl('Supprimer le type de cours « {x} » ? Les cours déjà créés avec ce type conservent leurs données, mais ce type ne sera plus proposé pour un nouveau cours.', { x: t.label })))) return;
         const next = state.courseTypes.filter(x => x.code !== t.code);
         try {
           await api('PUT', '/api/course-types', next);
@@ -4976,7 +5096,7 @@ function buildSitesCard() {
       `);
       row.querySelector('[data-act=edit]').addEventListener('click', () => showForm(s2));
       row.querySelector('[data-act=del]').addEventListener('click', async () => {
-        if (!(await confirmDelete(`Supprimer le site "${s2.name}" ?`))) return;
+        if (!(await confirmDelete(tl('Supprimer le site « {x} » ?', { x: s2.name })))) return;
         const next = state.sites.filter(x => x.id !== s2.id);
         try {
           await api('PUT', '/api/sites', next);
@@ -5068,9 +5188,9 @@ function buildStudentFieldsCard() {
       row.querySelector('[data-act=edit]').addEventListener('click', () => showForm(f));
       row.querySelector('[data-act=del]').addEventListener('click', async () => {
         const warn = (f.id === 'firstName' || f.id === 'lastName')
-          ? ` Attention : "${f.label}" sert à nommer le dossier de l'étudiant sur le disque — le supprimer peut empêcher la création de nouveaux étudiants.`
+          ? ' ' + tl("Attention : « {x} » sert à nommer le dossier de l'étudiant sur le disque — le supprimer peut empêcher la création de nouveaux étudiants.", { x: f.label })
           : '';
-        if (!(await confirmDelete(`Supprimer le champ "${f.label}" ?${warn}`))) return;
+        if (!(await confirmDelete(tl('Supprimer le champ « {x} » ?', { x: f.label }) + warn))) return;
         const next = state.studentFields.filter(x => x.id !== f.id);
         try {
           await api('PUT', '/api/student-fields', next);
@@ -5221,7 +5341,7 @@ async function renderLocationsCard() {
     if (!dir) { status.textContent = 'Indiquez un chemin.'; return; }
     const ok = await showConfirmModal({
       title: 'Importer ces réglages ?',
-      message: `Les réglages actuels (centres, tarifs, modèles d'email, types de cours...) seront <strong>remplacés</strong> par ceux du dossier <strong>${escapeHtml(dir)}</strong>. Une copie des réglages actuels est conservée dans le dossier des réglages.`,
+      message: tl("Les réglages actuels (centres, tarifs, modèles d'email, types de cours...) seront <strong>remplacés</strong> par ceux du dossier <strong>{dir}</strong>. Une copie des réglages actuels est conservée dans le dossier des réglages.", { dir: escapeHtml(dir) }),
       confirmText: 'Importer'
     });
     if (!ok) return;
@@ -5314,14 +5434,14 @@ async function renderArchiveCard() {
   };
   card.querySelector('#arch-zip').addEventListener('click', async ev => {
     const ids = picks();
-    const ok = await showConfirmModal({ title: `Archiver ${ids.length} cours ?`, neutral: true, confirmText: 'Archiver',
+    const ok = await showConfirmModal({ title: tl('Archiver {n} cours ?', { n: ids.length }), neutral: true, confirmText: 'Archiver',
       message: `Chaque cours sélectionné sera enregistré dans un fichier zip (dossier <strong>_Archives</strong> du répertoire racine), puis retiré des listes de ScubaPilot. Le dossier d'origine reste dans la corbeille jusqu'à ce que vous la vidiez.` });
     if (ok) run(ev.target, ids, id => api('POST', `/api/courses/${encodeURIComponent(id)}/archive`), 'archivé(s)');
   });
   card.querySelector('#arch-delete').addEventListener('click', async ev => {
     const ids = picks();
-    const ok = await showConfirmModal({ title: `Supprimer ${ids.length} cours ?`, confirmText: 'Supprimer', requireTypeText: 'SUPPRIMER',
-      message: `Les <strong>${ids.length}</strong> cours sélectionnés, avec les dossiers et documents de leurs étudiants, seront déplacés dans la <strong>corbeille</strong>, <strong>sans archive zip</strong>. Ils seront détruits pour de bon quand vous viderez la corbeille.` });
+    const ok = await showConfirmModal({ title: tl('Supprimer {n} cours ?', { n: ids.length }), confirmText: 'Supprimer', requireTypeText: trText('SUPPRIMER'),
+      message: tl('Les <strong>{n}</strong> cours sélectionnés, avec les dossiers et documents de leurs étudiants, seront déplacés dans la <strong>corbeille</strong>, <strong>sans archive zip</strong>. Ils seront détruits pour de bon quand vous viderez la corbeille.', { n: ids.length }) });
     if (ok) run(ev.target, ids, id => api('DELETE', `/api/courses/${encodeURIComponent(id)}`), 'déplacé(s) dans la corbeille');
   });
 }
@@ -5331,7 +5451,7 @@ async function renderTrashCard() {
   let items;
   try { items = await api('GET', '/api/trash'); }
   catch (e) { card.innerHTML = `<h2>Corbeille</h2><p class="muted">${escapeHtml(friendlyError(e))}</p>`; return; }
-  const when = iso => iso ? new Date(iso).toLocaleString('fr-CA', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+  const when = iso => iso ? new Date(iso).toLocaleString(LOCALE, { dateStyle: 'medium', timeStyle: 'short' }) : '';
   const label = it => it.kind === 'course' ? `Cours <strong>${escapeHtml(it.name)}</strong>${it.archivedAs ? ` <span class="muted">— archivé dans ${escapeHtml(it.archivedAs)}</span>` : ''}`
     : it.kind === 'student' ? `Étudiant <strong>${escapeHtml(it.name)}</strong> <span class="muted">— cours ${escapeHtml(it.courseId)}</span>`
     : `<strong>${escapeHtml(it.name)}</strong>`;
@@ -5365,7 +5485,7 @@ async function renderTrashCard() {
   }));
   card.querySelectorAll('[data-purge]').forEach(btn => btn.addEventListener('click', async () => {
     const it = byId[btn.dataset.purge];
-    if (!(await confirmDelete(`Supprimer définitivement « ${it.name} » et tous ses documents ? Cette fois, c'est irréversible.`, { title: 'Suppression définitive', confirmText: 'Supprimer définitivement' }))) return;
+    if (!(await confirmDelete(tl("Supprimer définitivement « {x} » et tous ses documents ? Cette fois, c'est irréversible.", { x: it.name }), { title: 'Suppression définitive', confirmText: 'Supprimer définitivement' }))) return;
     try { await api('DELETE', '/api/trash/' + encodeURIComponent(it.tid)); toast('Supprimé définitivement'); renderTrashCard(); }
     catch (e) { toast('Erreur : ' + friendlyError(e), true); }
   }));
@@ -5373,8 +5493,8 @@ async function renderTrashCard() {
   if (emptyBtn) emptyBtn.addEventListener('click', async () => {
     const ok = await showConfirmModal({
       title: 'Vider la corbeille ?',
-      message: `Les <strong>${items.length}</strong> élément(s) de la corbeille et tous leurs documents seront supprimés <strong>définitivement</strong>. Cette action est irréversible.`,
-      confirmText: 'Vider la corbeille', requireTypeText: 'VIDER'
+      message: tl('Les <strong>{n}</strong> élément(s) de la corbeille et tous leurs documents seront supprimés <strong>définitivement</strong>. Cette action est irréversible.', { n: items.length }),
+      confirmText: 'Vider la corbeille', requireTypeText: trText('VIDER')
     });
     if (!ok) return;
     try { await api('DELETE', '/api/trash'); toast('Corbeille vidée'); renderTrashCard(); }
@@ -5408,6 +5528,13 @@ function renderSettings() {
             ${s.instructorName && s.instructorName !== 'Votre nom' ? `<br>Configuré pour : ${escapeHtml(s.instructorName)}${s.instructorPadi ? ' — ' + escapeHtml(s.instructorPadi) : ''}` : ''}
           </p>
         </div>
+      </div>
+      <div style="max-width:360px">
+        <label for="s-lang">Langue / Language (sur cet ordinateur)</label>
+        <select id="s-lang" data-no-i18n>
+          <option value="fr" ${LANG === 'fr' ? 'selected' : ''}>Français</option>
+          <option value="en" ${LANG === 'en' ? 'selected' : ''}>English</option>
+        </select>
       </div>
       <div style="max-width:360px">
         <label for="s-theme">Apparence (sur cet ordinateur)</label>
@@ -5491,6 +5618,7 @@ function renderSettings() {
     <div id="student-fields-card-container"></div>
   `;
 
+  document.getElementById('s-lang').addEventListener('change', e => setLang(e.target.value));
   const themeSel = document.getElementById('s-theme');
   themeSel.value = themePref();
   themeSel.addEventListener('change', () => setThemePref(themeSel.value));
