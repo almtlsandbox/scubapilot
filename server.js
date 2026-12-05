@@ -1198,9 +1198,20 @@ function uniqueFileName(folder, name) {
 // liée à la mémoire, et jamais de fichier à moitié copié sous son nom définitif.
 // (L'ancien format, JSON + base64, reste accepté.)
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024 * 1024; // 8 Go : garde-fou, pas une limite technique
-function receiveUpload(req, res, folder) {
+// Document d'un étudiant : le nom du fichier commence par le nom de l'étudiant (celui de son
+// dossier, « Prénom NOM »), pour qu'on le reconnaisse une fois sorti du dossier (envoi au centre,
+// pièce jointe…). Pas de second préfixe si le nom commence déjà par l'étudiant.
+function prefixWithStudent(filename, studentName) {
+  const base = String(filename || '').split(/[\\/]/).pop();
+  const norm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const who = norm(studentName);
+  if (!who || norm(base).startsWith(who)) return base;
+  return `${studentName} - ${base}`;
+}
+function receiveUpload(req, res, folder, studentName) {
   const legacy = req.body && typeof req.body === 'object' && req.body.dataBase64;
-  const filename = legacy ? req.body.filename : req.query.filename;
+  let filename = legacy ? req.body.filename : req.query.filename;
+  if (filename && studentName) filename = prefixWithStudent(filename, studentName);
   if (!filename) return res.status(400).json({ error: 'MISSING_FIELDS' });
   if (legacy) {
     const finalName = uniqueFileName(folder, filename);
@@ -1252,7 +1263,7 @@ app.post('/api/courses/:id/students/:folder/upload', (req, res) => {
   try {
     const sFolder = path.join(getRoot(), req.params.id, req.params.folder);
     if (!fs.existsSync(path.join(sFolder, 'student.json'))) return res.status(404).json({ error: 'NOT_FOUND' });
-    receiveUpload(req, res, sFolder);
+    receiveUpload(req, res, sFolder, req.params.folder);
   } catch (e) { fail(res, e); }
 });
 

@@ -1,6 +1,6 @@
 # ScubaPilot — Guide complet
 
-**Version 1.25 — Novembre 2026**
+**Version 1.25.1 — Décembre 2026**
 
 Ce guide accompagne l'utilisateur de l'installation jusqu'à l'utilisation quotidienne : suivi des cours, des étudiants et de leurs documents, communications, certification, facturation, sauvegarde et mises à jour.
 
@@ -364,7 +364,7 @@ Trois zones acceptent le **glisser-déposer** (ou le bouton « parcourir », ave
 | Zone | Où le fichier est copié |
 |---|---|
 | Documents généraux du cours | Dossier du cours |
-| Fiche d'un étudiant | Dossier de l'étudiant |
+| Fiche d'un étudiant | Dossier de l'étudiant, **nom du fichier préfixé du nom de l'étudiant** : `questionnaire.pdf` devient `Léa GAGNON - questionnaire.pdf` (pas de second préfixe si le nom commence déjà par l'étudiant) |
 | Photos du cours | Sous-dossier `Photo` du cours (créé automatiquement, même pour les anciens cours) |
 
 Si un fichier du même nom existe déjà, une copie `nom (2).ext` est créée : jamais d'écrasement. La liste des fichiers réellement présents se met à jour immédiatement.

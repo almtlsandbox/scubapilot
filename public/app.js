@@ -1,6 +1,6 @@
 const APP_NAME = 'ScubaPilot';
-const APP_VERSION = '1.25';
-const APP_RELEASE = 'Novembre 2026';
+const APP_VERSION = '1.25.1';
+const APP_RELEASE = 'Décembre 2026';
 
 // ---------- Langue : français (langue d'origine) ou anglais ----------
 // Le texte de l'application est écrit en français ; en anglais, chaque texte affiché est cherché
@@ -860,7 +860,7 @@ function updateSidebarFooter() {
   const instructorName = state.settings && state.settings.instructorName && state.settings.instructorName !== 'Votre nom'
     ? state.settings.instructorName : '';
   footer.innerHTML = `
-    ${escapeHtml(APP_NAME)} v${escapeHtml(APP_VERSION)} — ${escapeHtml(APP_RELEASE)}
+    ${escapeHtml(APP_NAME)} v${escapeHtml(APP_VERSION)} — ${escapeHtml(trText(APP_RELEASE))}
     ${instructorName ? `<br>${escapeHtml(instructorName)}` : ''}
     <br><button type="button" class="theme-toggle" id="theme-toggle"></button>
     <button type="button" class="theme-toggle" id="lang-toggle" data-no-i18n title="${LANG === 'en' ? 'Passer en français' : 'Switch to English'}">${LANG === 'en' ? '🌐 Français' : '🌐 English'}</button>
@@ -5524,7 +5524,7 @@ function renderSettings() {
         <div>
           <h2 style="margin-bottom:2px">À propos</h2>
           <p class="muted" style="margin:0">
-            <strong>${escapeHtml(APP_NAME)}</strong> — version ${escapeHtml(APP_VERSION)} (${escapeHtml(APP_RELEASE)})
+            <strong>${escapeHtml(APP_NAME)}</strong> — version ${escapeHtml(APP_VERSION)} (${escapeHtml(trText(APP_RELEASE))})
             ${s.instructorName && s.instructorName !== 'Votre nom' ? `<br>Configuré pour : ${escapeHtml(s.instructorName)}${s.instructorPadi ? ' — ' + escapeHtml(s.instructorPadi) : ''}` : ''}
           </p>
         </div>

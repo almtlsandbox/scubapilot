@@ -26,13 +26,23 @@ test('dépôt de fichiers', async (t) => {
     assert.equal(fs.readdirSync(path.join(srv.root, c.id, 'Photo')).length, 2);
   });
   await t.test("dossier d'un étudiant, fichier vide, ancien format", async () => {
-    assert.equal((await up(`/api/courses/${c.id}/students/${encodeURIComponent(c.zoe)}/upload`, 'médical.pdf', 'pdf')).status, 200);
-    assert.ok(fs.existsSync(path.join(srv.root, c.id, c.zoe, 'médical.pdf')));
+    const r = await up(`/api/courses/${c.id}/students/${encodeURIComponent(c.zoe)}/upload`, 'médical.pdf', 'pdf');
+    assert.equal(r.status, 200);
+    // préfixé du nom de l'étudiant (celui de son dossier)
+    assert.equal((await r.json()).filename, `${c.zoe} - médical.pdf`);
+    assert.ok(fs.existsSync(path.join(srv.root, c.id, c.zoe, `${c.zoe} - médical.pdf`)));
     assert.equal((await up(`/api/courses/${c.id}/upload`, 'vide.txt', '')).status, 200);
     assert.equal(fs.statSync(path.join(srv.root, c.id, 'vide.txt')).size, 0);
     const legacy = await srv.api('POST', `/api/courses/${c.id}/upload`, { filename: 'ancien.txt', dataBase64: Buffer.from('salut').toString('base64') });
     assert.equal(legacy.status, 200);
     assert.equal(fs.readFileSync(path.join(srv.root, c.id, 'ancien.txt'), 'utf8'), 'salut');
+  });
+  await t.test("nom de l'étudiant déjà en tête : pas de second préfixe", async () => {
+    const plain = c.zoe.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const j = await (await up(`/api/courses/${c.id}/students/${encodeURIComponent(c.zoe)}/upload`, `${plain}_photo.jpg`, 'x')).json();
+    assert.equal(j.filename, `${plain}_photo.jpg`);
+    const j2 = await (await up(`/api/courses/${c.id}/upload`, 'assurance.pdf', 'x')).json();
+    assert.equal(j2.filename, 'assurance.pdf', 'documents du cours : pas de préfixe');
   });
   await t.test('refus : sans nom, cours inconnu', async () => {
     assert.equal((await srv.raw('POST', `/api/courses/${c.id}/upload`, { headers: { 'Content-Type': 'application/octet-stream' }, body: 'x' })).status, 400);
@@ -40,7 +50,7 @@ test('dépôt de fichiers', async (t) => {
   });
   await t.test('les fichiers apparaissent dans la fiche, sans fichier temporaire', async () => {
     const d = (await srv.api('GET', `/api/courses/${c.id}`)).data;
-    assert.ok(d.students.find(s => s.folder === c.zoe).files.includes('médical.pdf'));
+    assert.ok(d.students.find(s => s.folder === c.zoe).files.includes(`${c.zoe} - médical.pdf`));
     assert.ok(d.photos.includes('plongée vidéo.mp4'));
     assert.ok(![...d.files, ...d.photos].some(f => f.endsWith('.tmp')));
   });
