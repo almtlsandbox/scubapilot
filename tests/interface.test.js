@@ -487,3 +487,10 @@ test('participation : abandon / non admissible', async (t) => {
     assert.equal(ui.call('studentCertState', { participation: drop, certificationConfirmed: true }, null), 'dropped');
   });
 });
+
+test('cours seulement : instructeur ayant validé la partie cours', () => {
+  ui.setState({ studentFields: [{ id: 'status', type: 'select', options: [{ value: 'cours', label: 'Cours seulement' }] }], buddies: [{ id: 'k', name: 'Karim' }], settings: {} });
+  const dir = ui.call('buildStudentDirectory', [{ courseId: 'A', folder: 'x', studentId: 'etu_000000000001', firstName: 'Paul', lastName: 'R', status: 'cours', fileTransferred: true, validatingInstructorId: 'k' }], [{ id: 'A', typeCode: 'OWD', sessions: [{ date: '2026-05-01' }] }]);
+  assert.equal(dir[0].items[0].state, 'courseonly');
+  assert.equal(dir[0].items[0].validatedBy, 'k');
+});

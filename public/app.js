@@ -1,5 +1,5 @@
 const APP_NAME = 'ScubaPilot';
-const APP_VERSION = '1.25.2';
+const APP_VERSION = '1.25.3';
 const APP_RELEASE = 'Décembre 2026';
 
 // ---------- Langue : français (langue d'origine) ou anglais ----------
@@ -2409,7 +2409,7 @@ function buildReportHtml(course, type) {
     const postItems = (type.postDocs || []).map(d => reportDocLine(s.postDocs && s.postDocs[d.id], d, docCtx(course, s))).join('');
     return `
       <div class="student-card">
-        <h3>${escapeHtml(s.firstName)} ${escapeHtml(s.lastName)} <span class="pct">Pré ${prePct}% · Post ${postPct}%${studentHasCertification(s) ? ` · ${s.certificationConfirmed ? '✅ Certifié' : '❌ Non certifié'}${s.certifyingInstructorId ? ' <span data-no-i18n>(' + escapeHtml(buddyLabelById(s.certifyingInstructorId)) + ')</span>' : ''}` : ` · ${s.fileTransferred ? '📁 Dossier transféré' : '📁 Dossier non transféré'}`}</span></h3>
+        <h3>${escapeHtml(s.firstName)} ${escapeHtml(s.lastName)} <span class="pct">Pré ${prePct}% · Post ${postPct}%${studentHasCertification(s) ? ` · ${s.certificationConfirmed ? '✅ Certifié' : '❌ Non certifié'}${s.certifyingInstructorId ? ' <span data-no-i18n>(' + escapeHtml(buddyLabelById(s.certifyingInstructorId)) + ')</span>' : ''}` : ` · ${s.fileTransferred ? '📁 Dossier transféré' : '📁 Dossier non transféré'}${s.validatingInstructorId ? ' <span data-no-i18n>(' + escapeHtml(buddyLabelById(s.validatingInstructorId)) + ')</span>' : ''}`}</span></h3>
         <div class="student-info">${infoLines || '<span class="muted">Aucune coordonnée renseignée</span>'}</div>
         ${s.note && s.note.trim() ? `<div class="student-note-print"><strong>Notes :</strong> ${escapeHtml(s.note).replace(/\n/g, '<br>')}</div>` : ''}
         <div class="two-col-print">
@@ -3142,7 +3142,7 @@ function buildStudentDirectory(records, courses) {
       const d = c ? courseDates(c) : { first: '', last: '' };
       return { courseId: r.courseId, folder: r.folder, typeCode: c ? c.typeCode : String(r.courseId).split('_')[0], centerId: c ? c.centerId : '',
         first: d.first || '', last: d.last || '', state: studentCertState(r, c), certifiedBy: r.certifyingInstructorId || '',
-        certifiedByMe: isMyBuddyId(r.certifyingInstructorId), fileTransferred: !!r.fileTransferred,
+        certifiedByMe: isMyBuddyId(r.certifyingInstructorId), fileTransferred: !!r.fileTransferred, validatedBy: r.validatingInstructorId || '',
         dropLabel: studentInactive(r) ? PARTICIPATION[r.participation.state].label + (r.participation.reason ? ' : ' + r.participation.reason : '') : '' };
     }).sort((a, b) => (b.first || '').localeCompare(a.first || ''));
     // Coordonnées : celles de la fiche la plus récente, complétées par les plus anciennes.
@@ -3219,7 +3219,7 @@ async function renderStudentsDirectory() {
   const chip = i => {
     const st = CERT_STATES[i.state];
     const when = i.first ? new Date(i.first + 'T12:00:00').toLocaleDateString(LOCALE, { month: 'short', year: 'numeric' }) : 'sans date';
-    const tip = `${courseTypeLabel(i.typeCode)} — ${i.first ? humanDate(i.first) : 'aucune séance'} — ${trText(st.label)}${i.state === 'certified' && i.certifiedBy ? ' ' + tl('par {nom}', { nom: buddyLabelById(i.certifiedBy) }) : ''}${i.state === 'courseonly' ? (i.fileTransferred ? ' (dossier transféré)' : ' (dossier non transféré)') : ''}${i.state === 'dropped' ? ' — ' + i.dropLabel : ''}`;
+    const tip = `${courseTypeLabel(i.typeCode)} — ${i.first ? humanDate(i.first) : 'aucune séance'} — ${trText(st.label)}${i.state === 'certified' && i.certifiedBy ? ' ' + tl('par {nom}', { nom: buddyLabelById(i.certifiedBy) }) : ''}${i.state === 'courseonly' ? (i.fileTransferred ? ' (dossier transféré)' : ' (dossier non transféré)') + (i.validatedBy ? ' — ' + tl('partie cours validée par {nom}', { nom: buddyLabelById(i.validatedBy) }) : '') : ''}${i.state === 'dropped' ? ' — ' + i.dropLabel : ''}`;
     const byMe = i.state === 'certified' && i.certifiedByMe;
     return `<a class="cert-chip ${st.cls}${byMe ? ' mine' : ''}" href="#/course/${encodeURIComponent(i.courseId)}" title="${escapeHtml(tip)}">${byMe ? '★' : st.icon} <strong>${escapeHtml(i.typeCode)}</strong> ${escapeHtml(when)}${i.state === 'certified' && !byMe ? ' <span class="chip-by">' + escapeHtml(i.certifiedBy ? (buddyById(i.certifiedBy) || {}).name || 'autre' : 'non précisé') + '</span>' : ''}</a>`;
   };
@@ -3362,7 +3362,7 @@ async function renderStudentProfile(key) {
     <div class="card">
       <h2>Historique des cours (${records.length})</h2>
       <table>
-        <thead><tr><th>Date</th><th>Type</th><th>Centre</th><th>Pré-cours</th><th>Post-cours</th><th>Certification</th><th>Instructeur certificateur</th><th>Notes</th>${records.length > 1 ? '<th></th>' : ''}</tr></thead>
+        <thead><tr><th>Date</th><th>Type</th><th>Centre</th><th>Pré-cours</th><th>Post-cours</th><th>Certification</th><th>Certifié / validé par</th><th>Notes</th>${records.length > 1 ? '<th></th>' : ''}</tr></thead>
         <tbody id="profile-history"></tbody>
       </table>
     </div>
@@ -3386,7 +3386,7 @@ async function renderStudentProfile(key) {
         <td><span class="badge ${badgeClass(prePct)}">${prePct}%</span></td>
         <td><span class="badge ${badgeClass(postPct)}">${postPct}%</span></td>
         <td>${studentInactive(record) ? `<span class="badge part-badge" title="${escapeHtml(record.participation.reason || '')}">${PARTICIPATION[record.participation.state].icon} ${escapeHtml(participationText(record))}</span>` : (studentHasCertification(record) ? (record.certificationConfirmed ? '✅ Certifié' : '❌ Non certifié') : (record.fileTransferred ? '📁 Dossier transféré' : '📁 Dossier non transféré'))}</td>
-        <td>${record.certifyingInstructorId ? escapeHtml(buddyLabelById(record.certifyingInstructorId)) : '<span class="muted">-</span>'}</td>
+        <td>${(studentHasCertification(record) ? record.certifyingInstructorId : record.validatingInstructorId) ? escapeHtml(buddyLabelById(studentHasCertification(record) ? record.certifyingInstructorId : record.validatingInstructorId)) : '<span class="muted">-</span>'}</td>
         <td style="white-space:pre-wrap;max-width:260px">${record.note && record.note.trim() ? escapeHtml(record.note) : '<span class="muted">-</span>'}</td>
         ${records.length > 1 ? '<td style="text-align:right"><button class="btn secondary small" data-act="detach" title="Ce cours a été suivi par quelqu\'un d\'autre (un homonyme) : le sortir de cette fiche">Détacher</button></td>' : ''}
       </tr>
@@ -3695,10 +3695,18 @@ function buildStudentDetails(course, type, s) {
     </div>` : `
     <div class="certif-final">
       <h3>Transfert de dossier</h3>
-      <label class="checklist-item certif-final-label">
-        <input type="checkbox" class="transfer-toggle" data-folder="${escapeHtml(s.folder)}" ${s.fileTransferred ? 'checked' : ''}>
+      <label for="valid-instructor-${escapeHtml(s.folder)}">Instructeur ayant validé la partie cours</label>
+      ${courseInstructors(course).length ? `
+        <select id="valid-instructor-${escapeHtml(s.folder)}" class="valid-instructor-select">
+          <option value="">-- non précisé --</option>
+          ${courseInstructors(course).map(b => `<option value="${escapeHtml(b.id)}" ${s.validatingInstructorId === b.id ? 'selected' : ''}>${escapeHtml(buddyLabel(b))}</option>`).join('')}
+        </select>
+      ` : `<p class="muted">Aucun instructeur/coéquipier n'est rattaché à ce cours. <a href="#" data-act="edit-course-instructors">Associez-en un ou plusieurs</a> pour pouvoir désigner qui a validé la partie cours.</p>`}
+      <label class="checklist-item certif-final-label" style="margin-top:10px">
+        <input type="checkbox" class="transfer-toggle" data-folder="${escapeHtml(s.folder)}" ${s.fileTransferred ? 'checked' : ''} ${!s.fileTransferred && !s.validatingInstructorId ? 'disabled' : ''}>
         <span class="transfer-final-text">${s.fileTransferred ? '✅ Dossier transféré' : '❌ Dossier non transféré'}</span>
       </label>
+      ${!s.fileTransferred && !s.validatingInstructorId ? '<p class="muted transfer-hint" style="margin-top:2px">Choisissez d\'abord l\'instructeur qui a validé la partie cours ci-dessus.</p>' : ''}
     </div>`}
   `;
 
@@ -3846,8 +3854,32 @@ function buildStudentDetails(course, type, s) {
 
   const transferToggle = wrap.querySelector('.transfer-toggle');
   const transferText = wrap.querySelector('.transfer-final-text');
+  const transferHint = wrap.querySelector('.transfer-hint');
+  // « Cours seulement » : qui a validé la partie cours (même principe que l'instructeur certificateur).
+  const validSelect = wrap.querySelector('.valid-instructor-select');
+  if (validSelect) validSelect.addEventListener('change', async (ev) => {
+    const validatingInstructorId = ev.target.value;
+    const previous = s.validatingInstructorId;
+    try {
+      await api('PUT', `/api/courses/${encodeURIComponent(course.id)}/students/${encodeURIComponent(s.folder)}`, { validatingInstructorId });
+      s.validatingInstructorId = validatingInstructorId;
+      toast('Instructeur de la partie cours enregistré');
+      if (transferToggle && !transferToggle.checked) {
+        transferToggle.disabled = !validatingInstructorId;
+        if (transferHint) transferHint.style.display = validatingInstructorId ? 'none' : '';
+      }
+    } catch (e) {
+      ev.target.value = previous || '';
+      toast('Erreur lors de la mise à jour : ' + friendlyError(e), true);
+    }
+  });
   if (transferToggle) transferToggle.addEventListener('change', async (ev) => {
     const fileTransferred = ev.target.checked;
+    if (fileTransferred && !s.validatingInstructorId) {
+      ev.target.checked = false;
+      toast('Choisissez d\'abord l\'instructeur qui a validé la partie cours avant de marquer le dossier comme transféré.', true);
+      return;
+    }
     try {
       await api('PUT', `/api/courses/${encodeURIComponent(course.id)}/students/${encodeURIComponent(s.folder)}`, { fileTransferred });
       s.fileTransferred = fileTransferred;

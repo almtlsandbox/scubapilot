@@ -1,6 +1,6 @@
 # ScubaPilot — Guide complet
 
-**Version 1.25.2 — Décembre 2026**
+**Version 1.25.3 — Décembre 2026**
 
 Ce guide accompagne l'utilisateur de l'installation jusqu'à l'utilisation quotidienne : suivi des cours, des étudiants et de leurs documents, communications, certification, facturation, sauvegarde et mises à jour.
 
@@ -431,7 +431,11 @@ Le dernier contrôle d'un étudiant dépend de son **statut**.
 2. La case **« 🎓 Certification confirmée (100 %) »** reste **désactivée tant qu'aucun instructeur n'est choisi**.
 3. Une fois cochée, un badge **🎓 Certifié** apparaît dans l'en-tête de l'étudiant, sur la fiche globale et sur le rapport imprimable.
 
-**Étudiants en cours seulement** : la certification ne s'applique pas. Une case finale **« Transfert de dossier »** la remplace, avec le badge **📁 Dossier transféré** ou **📁 Dossier non transféré** (en-tête, fiche globale, rapport).
+**Étudiants en cours seulement** : la certification ne s'applique pas. La section **Transfert de dossier** la remplace, sur le même principe :
+
+1. Choisissez l'**instructeur ayant validé la partie cours** (parmi les coéquipiers rattachés au cours, comme pour la certification).
+2. La case **« Dossier transféré »** reste **désactivée tant qu'aucun instructeur n'est choisi** (un dossier déjà marqué transféré avant la version 1.25.3 reste coché).
+3. Le badge **📁 Dossier transféré** ou **📁 Dossier non transféré** apparaît dans l'en-tête, sur la fiche globale (colonne « Certifié / validé par ») et sur le rapport, avec le nom de l'instructeur ; le menu **Étudiants** l'indique au survol de la pastille.
 
 > Si vous renommez les statuts dans Paramètres, l'application reconnaît quand même les étudiants « cours seulement ».
 
