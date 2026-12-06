@@ -1,6 +1,6 @@
 # ScubaPilot — Guide complet
 
-**Version 1.25.1 — Décembre 2026**
+**Version 1.25.2 — Décembre 2026**
 
 Ce guide accompagne l'utilisateur de l'installation jusqu'à l'utilisation quotidienne : suivi des cours, des étudiants et de leurs documents, communications, certification, facturation, sauvegarde et mises à jour.
 
@@ -359,7 +359,7 @@ Un roster en PDF ? Demandez à un assistant (Claude, par exemple) d'en faire un 
 
 ## 6. Documents, fichiers et photos
 
-Trois zones acceptent le **glisser-déposer** (ou le bouton « parcourir », avec sélection multiple) :
+Trois zones acceptent le **glisser-déposer** (ou le bouton « choisir des fichiers », avec sélection multiple) :
 
 | Zone | Où le fichier est copié |
 |---|---|
@@ -369,7 +369,9 @@ Trois zones acceptent le **glisser-déposer** (ou le bouton « parcourir », ave
 
 Si un fichier du même nom existe déjà, une copie `nom (2).ext` est créée : jamais d'écrasement. La liste des fichiers réellement présents se met à jour immédiatement.
 
-Vous pouvez aussi déposer vos scans directement dans les dossiers via l'Explorateur Windows (bouton **📂 Ouvrir dans l'Explorateur** sur chaque cours et chaque étudiant).
+« Choisir des fichiers » ouvre le sélecteur de fichiers du navigateur, qui part du **dernier dossier que vous y avez utilisé** : une page web ne peut pas lui imposer un autre dossier de départ. C'est pour aller chercher vos scans (Téléchargements, Bureau…).
+
+Pour voir le dossier où les fichiers sont copiés, utilisez **📂 Ouvrir le dossier dans l'Explorateur**, sous les zones « Documents généraux du cours » et « Photos du cours » (le dossier `Photo` est créé s'il manque), ou les boutons **📂 Ouvrir dans l'Explorateur** du cours et **📂 Ouvrir le dossier** de chaque étudiant. Un message confirme l'ouverture : si la fenêtre n'apparaît pas devant le navigateur, elle est dans la barre des tâches. Vous pouvez aussi y déposer vos scans directement.
 
 ## 7. Communications (emails)
 

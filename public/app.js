@@ -1,5 +1,5 @@
 const APP_NAME = 'ScubaPilot';
-const APP_VERSION = '1.25.1';
+const APP_VERSION = '1.25.2';
 const APP_RELEASE = 'Décembre 2026';
 
 // ---------- Langue : français (langue d'origine) ou anglais ----------
@@ -563,16 +563,22 @@ function uploadFile(uploadUrl, file, onProgress) {
 // Construit une zone de glisser-déposer générique qui envoie chaque fichier déposé (ou choisi via
 // le sélecteur) à uploadUrl (en flux, avec progression), puis rafraîchit la liste de fichiers affichée sans recharger
 // toute la page (même principe que les checklists : pas de route() systématique).
-function buildDropZone(uploadUrl, initialFiles, label) {
+// openFolder : ouvre dans l'Explorateur le dossier où les fichiers sont copiés. (Le bouton « choisir
+// des fichiers » ouvre le sélecteur du navigateur : une page web ne peut pas choisir son dossier de
+// départ — Windows propose le dernier dossier utilisé.)
+function buildDropZone(uploadUrl, initialFiles, label, openFolder) {
   const wrap = el(`
     <div class="dropzone-wrap">
       <div class="dropzone">
-        <div class="dropzone-label">${escapeHtml(label || 'Glissez un document ici, ou')} <label class="dropzone-browse">parcourir<input type="file" multiple style="display:none"></label></div>
+        <div class="dropzone-label">${escapeHtml(label || 'Glissez un document ici, ou')} <label class="dropzone-browse">choisir des fichiers<input type="file" multiple style="display:none"></label></div>
+        ${openFolder ? '<button type="button" class="link-btn dropzone-open">📂 Ouvrir le dossier dans l\'Explorateur</button>' : ''}
       </div>
       <div class="dropzone-files"></div>
     </div>
   `);
   const zone = wrap.querySelector('.dropzone');
+  const openBtn = wrap.querySelector('.dropzone-open');
+  if (openBtn) openBtn.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); openFolder(); });
   const filesBox = wrap.querySelector('.dropzone-files');
   const fileInput = wrap.querySelector('input[type=file]');
   let files = initialFiles || [];
@@ -2060,7 +2066,7 @@ function buildGeneralDocsCard(course, type) {
   if (!pre.length && !post.length) {
     card.appendChild(el(`<p class="muted">Aucun document général défini pour ce type de cours (non lié à un étudiant en particulier).</p>`));
     card.appendChild(el('<h3 style="margin-top:16px">Fichiers du cours</h3>'));
-    card.appendChild(buildDropZone(`/api/courses/${encodeURIComponent(course.id)}/upload`, course.files || [], 'Glissez un document du cours ici, ou'));
+    card.appendChild(buildDropZone(`/api/courses/${encodeURIComponent(course.id)}/upload`, course.files || [], 'Glissez un document du cours ici, ou', () => openExplorer(course.id)));
     return card;
   }
   const cols = el(`<div class="two-col"><div><h3>Avant le cours</h3><div class="gpre"></div></div><div><h3>Après le cours</h3><div class="gpost"></div></div></div>`);
@@ -2072,7 +2078,7 @@ function buildGeneralDocsCard(course, type) {
   if (!post.length) postBox.appendChild(el('<p class="muted">Aucun.</p>'));
   card.appendChild(cols);
   card.appendChild(el('<h3 style="margin-top:16px">Fichiers du cours</h3>'));
-  card.appendChild(buildDropZone(`/api/courses/${encodeURIComponent(course.id)}/upload`, course.files || [], 'Glissez un document général du cours ici (ex: assurance, feuille de présence), ou'));
+  card.appendChild(buildDropZone(`/api/courses/${encodeURIComponent(course.id)}/upload`, course.files || [], 'Glissez un document général du cours ici (ex: assurance, feuille de présence), ou', () => openExplorer(course.id)));
   return card;
 }
 
@@ -4409,7 +4415,9 @@ Marie	Tremblay	marie@exemple.com	438-000-0000"></textarea>
 
 async function openExplorer(courseId, studentFolder, sub) {
   try {
-    await api('POST', '/api/open-explorer', { courseId, studentFolder, sub });
+    const r = await api('POST', '/api/open-explorer', { courseId, studentFolder, sub });
+    // La fenêtre de l'Explorateur peut s'ouvrir derrière le navigateur : on le signale.
+    toast(tl("Dossier ouvert dans l'Explorateur (regardez dans la barre des tâches s'il n'apparaît pas devant) : {d}", { d: (r && r.target) || '' }));
   } catch (e) {
     toast("Impossible d'ouvrir l'Explorateur : " + friendlyError(e), true);
   }
@@ -4419,15 +4427,11 @@ async function openExplorer(courseId, studentFolder, sub) {
 function buildPhotosCard(course) {
   const card = el(`
     <div class="card">
-      <div class="actions-inline" style="justify-content:space-between">
-        <h2 style="margin:0">Photos du cours</h2>
-        <button class="btn small secondary" id="open-photo-folder">📂 Ouvrir le dossier Photo</button>
-      </div>
+      <h2 style="margin:0">Photos du cours</h2>
       <p class="muted">Chaque cours a un sous-dossier "Photo" dédié — glissez vos photos ici, elles y sont copiées automatiquement.</p>
     </div>
   `);
-  card.querySelector('#open-photo-folder').addEventListener('click', () => openExplorer(course.id, null, 'Photo'));
-  card.appendChild(buildDropZone(`/api/courses/${encodeURIComponent(course.id)}/photos/upload`, course.photos || [], 'Glissez une ou plusieurs photos ici, ou'));
+  card.appendChild(buildDropZone(`/api/courses/${encodeURIComponent(course.id)}/photos/upload`, course.photos || [], 'Glissez une ou plusieurs photos ici, ou', () => openExplorer(course.id, null, 'Photo')));
   return card;
 }
 

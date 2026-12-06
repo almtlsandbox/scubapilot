@@ -1279,6 +1279,8 @@ app.post('/api/open-explorer', (req, res) => {
       target = path.join(target, seg);
     }
     if (path.resolve(target) !== path.resolve(root) && !insideRoot(root, target)) throw invalidPath();
+    // Le sous-dossier Photo d'un cours est créé s'il manque (anciens cours, dossier supprimé à la main).
+    if (b.sub === 'Photo' && b.courseId && !b.studentFolder && fs.existsSync(path.join(root, b.courseId, 'course.json'))) ensurePhotoDir(path.join(root, b.courseId));
     if (!fs.existsSync(target)) return res.status(404).json({ error: 'PATH_NOT_FOUND', target });
     // execFile (sans interpréteur de commandes) : le nom du dossier ne peut pas être interprété comme une commande.
     execFile('explorer.exe', [path.resolve(target)], () => {});

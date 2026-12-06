@@ -54,6 +54,13 @@ test('dépôt de fichiers', async (t) => {
     assert.ok(d.photos.includes('plongée vidéo.mp4'));
     assert.ok(![...d.files, ...d.photos].some(f => f.endsWith('.tmp')));
   });
+  await t.test("ouvrir le dossier Photo le recrée s'il manque", async () => {
+    const photo = path.join(srv.root, c.id, 'Photo');
+    fs.rmSync(photo, { recursive: true, force: true });
+    const r = await srv.api('POST', '/api/open-explorer', { courseId: c.id, sub: 'Photo' });
+    assert.equal(r.status, 200);
+    assert.ok(fs.existsSync(photo));
+  });
 });
 
 test('corbeille : supprimer, restaurer, purger', async (t) => {
