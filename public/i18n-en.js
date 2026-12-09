@@ -1028,5 +1028,15 @@ window.SCUBAPILOT_EN = {
  "🖨️ Imprimer / PDF": "🖨️ Print / PDF",
  "🗄️ Archiver la sélection": "🗄️ Archive the selection",
  "🗓️ À venir / en cours": "🗓️ Upcoming / in progress",
- "🧾 Facture": "🧾 Invoice"
+ "🧾 Facture": "🧾 Invoice",
+ "non précisé": "not specified",
+ "autre": "other",
+ "Instructeur non précisé": "Instructor not specified",
+ "Instructeur précis": "Specific instructor",
+ "validé par moi": "validated by me",
+ "validé par {nom}": "validated by {nom}",
+ "validateur non précisé": "validator not specified",
+ "validé par vous": "validated by you",
+ "validés par vous": "validated by you",
+ "Moi ({nom})": "Me ({nom})"
 };

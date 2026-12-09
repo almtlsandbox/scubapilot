@@ -1,5 +1,5 @@
 const APP_NAME = 'ScubaPilot';
-const APP_VERSION = '1.25.3';
+const APP_VERSION = '1.25.4';
 const APP_RELEASE = 'Décembre 2026';
 
 // ---------- Langue : français (langue d'origine) ou anglais ----------
@@ -3142,7 +3142,7 @@ function buildStudentDirectory(records, courses) {
       const d = c ? courseDates(c) : { first: '', last: '' };
       return { courseId: r.courseId, folder: r.folder, typeCode: c ? c.typeCode : String(r.courseId).split('_')[0], centerId: c ? c.centerId : '',
         first: d.first || '', last: d.last || '', state: studentCertState(r, c), certifiedBy: r.certifyingInstructorId || '',
-        certifiedByMe: isMyBuddyId(r.certifyingInstructorId), fileTransferred: !!r.fileTransferred, validatedBy: r.validatingInstructorId || '',
+        certifiedByMe: isMyBuddyId(r.certifyingInstructorId), fileTransferred: !!r.fileTransferred, validatedBy: r.validatingInstructorId || '', validatedByMe: isMyBuddyId(r.validatingInstructorId),
         dropLabel: studentInactive(r) ? PARTICIPATION[r.participation.state].label + (r.participation.reason ? ' : ' + r.participation.reason : '') : '' };
     }).sort((a, b) => (b.first || '').localeCompare(a.first || ''));
     // Coordonnées : celles de la fiche la plus récente, complétées par les plus anciennes.
@@ -3159,8 +3159,24 @@ function buildStudentDirectory(records, courses) {
     };
   });
 }
-// filters = { q, typeCode, state, by } : le type, l'état et le certificateur doivent concerner le même cours.
-// by = 'me' (certifié par vous) ou 'other' (certifié par un autre instructeur).
+// Instructeur responsable d'un cours dans l'annuaire : le certificateur (certifié)
+// ou l'instructeur ayant validé la partie cours (cours seulement).
+function dirItemInstructor(i) {
+  if (i.state === 'certified') return { id: i.certifiedBy, me: !!i.certifiedByMe };
+  if (i.state === 'courseonly') return { id: i.validatedBy, me: !!i.validatedByMe };
+  return null;
+}
+function dirItemMatchesBy(i, by) {
+  const ins = dirItemInstructor(i);
+  if (!ins) return false;
+  if (by === 'me') return ins.me;
+  if (by === 'other') return !ins.me;
+  if (by === 'none') return !ins.id;
+  if (by.startsWith('id:')) return ins.id === by.slice(3);
+  return true;
+}
+// filters = { q, typeCode, state, by } : le type, l'état et l'instructeur doivent concerner le même cours.
+// by = 'me' (certifié / validé par vous), 'other' (par un autre instructeur), 'none' (non précisé) ou 'id:<coéquipier>'.
 function studentDirMatches(p, f) {
   if (f.q) {
     const hay = `${p.firstName} ${p.lastName} ${p.email} ${p.phone}`.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -3168,7 +3184,7 @@ function studentDirMatches(p, f) {
     if (!words.every(w => hay.includes(w))) return false;
   }
   if (f.typeCode || f.state || f.by) return p.items.some(i => (!f.typeCode || i.typeCode === f.typeCode) && (!f.state || i.state === f.state)
-    && (!f.by || (i.state === 'certified' && (f.by === 'me' ? i.certifiedByMe : !i.certifiedByMe))));
+    && (!f.by || dirItemMatchesBy(i, f.by)));
   return true;
 }
 function sortStudentDirectory(list, sort) {
@@ -3184,6 +3200,10 @@ async function renderStudentsDirectory() {
     .sort((a, b) => courseTypeLabel(a).localeCompare(courseTypeLabel(b), 'fr'));
   const count = st => people.reduce((n, p) => n + p.items.filter(i => i.state === st).length, 0);
   const mine = people.reduce((n, p) => n + p.items.filter(i => i.state === 'certified' && i.certifiedByMe).length, 0);
+  const mineValidated = people.reduce((n, p) => n + p.items.filter(i => i.state === 'courseonly' && i.validatedByMe).length, 0);
+  const byIds = [...new Set(people.flatMap(p => p.items.map(i => (dirItemInstructor(i) || {}).id)).filter(Boolean))]
+    .map(id => ({ id, name: (buddyById(id) || {}).name || buddyLabelById(id) })).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  if (dirUi.by.startsWith('id:') && !byIds.some(b => 'id:' + b.id === dirUi.by)) dirUi.by = '';
   const meName = (state.settings && state.settings.instructorName) || 'vous';
   const meKnown = state.buddies.some(b => isMyBuddyId(b.id));
   app.innerHTML = `
@@ -3199,15 +3219,17 @@ async function renderStudentsDirectory() {
     <div class="stat-tiles dash-tiles">
       ${['certified', 'toconfirm', 'pending', 'courseonly'].map(st => `<button type="button" class="stat-tile dir-tile ${CERT_STATES[st].cls}${dirUi.state === st ? ' selected' : ''}" data-state="${st}" aria-pressed="${dirUi.state === st}">
         <div class="stat-label">${CERT_STATES[st].icon} ${CERT_STATES[st].label}</div><div class="stat-value">${count(st)}</div>
-        <div class="stat-sub">${st === 'certified' ? `dont <strong>${mine}</strong> par vous` : st === 'toconfirm' ? 'cours terminés, à confirmer' : st === 'pending' ? 'inscriptions en cours' : 'sans certification'}</div></button>`).join('')}
+        <div class="stat-sub">${st === 'certified' ? `dont <strong>${mine}</strong> par vous` : st === 'toconfirm' ? 'cours terminés, à confirmer' : st === 'pending' ? 'inscriptions en cours' : `dont <strong>${mineValidated}</strong> validé${mineValidated > 1 ? 's' : ''} par vous`}</div></button>`).join('')}
     </div>
     <div class="card">
       <div class="row" style="align-items:flex-end">
         <div><label for="dir-type">Cours / certification</label><select id="dir-type"><option value="">Tous les cours</option>${types.map(c => `<option value="${escapeHtml(c)}" ${dirUi.typeCode === c ? 'selected' : ''}>${escapeHtml(courseTypeLabel(c))}</option>`).join('')}</select></div>
         <div><label for="dir-state">État</label><select id="dir-state"><option value="">Tous</option>${Object.entries(CERT_STATES).map(([k, v]) => `<option value="${k}" ${dirUi.state === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select></div>
-        <div><label for="dir-by">Certifié par</label><select id="dir-by"><option value="">Tous les instructeurs</option>
-          <option value="me" ${dirUi.by === 'me' ? 'selected' : ''}>Moi (${escapeHtml(meName)})</option>
-          <option value="other" ${dirUi.by === 'other' ? 'selected' : ''}>Un autre instructeur</option></select></div>
+        <div><label for="dir-by">Certifié / validé par</label><select id="dir-by"><option value="">Tous les instructeurs</option>
+          <option value="me" ${dirUi.by === 'me' ? 'selected' : ''} data-no-i18n>${escapeHtml(tl('Moi ({nom})', { nom: meName }))}</option>
+          <option value="other" ${dirUi.by === 'other' ? 'selected' : ''}>Un autre instructeur</option>
+          <option value="none" ${dirUi.by === 'none' ? 'selected' : ''}>Instructeur non précisé</option>
+          ${byIds.length ? `<optgroup label="${escapeHtml(trText('Instructeur précis'))}">${byIds.map(b => `<option value="id:${escapeHtml(b.id)}" data-no-i18n ${dirUi.by === 'id:' + b.id ? 'selected' : ''}>${escapeHtml(b.name)}</option>`).join('')}</optgroup>` : ''}</select></div>
         <div><label for="dir-sort">Trier par</label><select id="dir-sort"><option value="name">Nom (A → Z)</option><option value="recent" ${dirUi.sort === 'recent' ? 'selected' : ''}>Cours le plus récent</option></select></div>
       </div>
       ${meKnown ? '' : `<p class="hint-warn" style="margin-top:12px">Pour reconnaître les certifications faites par vous, ajoutez-vous dans <a href="#/settings">Paramètres → Coéquipiers</a> avec le même nom (${escapeHtml(meName)}) ou le même courriel que dans vos coordonnées, et choisissez-vous comme instructeur certificateur.</p>`}
@@ -3221,7 +3243,9 @@ async function renderStudentsDirectory() {
     const when = i.first ? new Date(i.first + 'T12:00:00').toLocaleDateString(LOCALE, { month: 'short', year: 'numeric' }) : 'sans date';
     const tip = `${courseTypeLabel(i.typeCode)} — ${i.first ? humanDate(i.first) : 'aucune séance'} — ${trText(st.label)}${i.state === 'certified' && i.certifiedBy ? ' ' + tl('par {nom}', { nom: buddyLabelById(i.certifiedBy) }) : ''}${i.state === 'courseonly' ? (i.fileTransferred ? ' (dossier transféré)' : ' (dossier non transféré)') + (i.validatedBy ? ' — ' + tl('partie cours validée par {nom}', { nom: buddyLabelById(i.validatedBy) }) : '') : ''}${i.state === 'dropped' ? ' — ' + i.dropLabel : ''}`;
     const byMe = i.state === 'certified' && i.certifiedByMe;
-    return `<a class="cert-chip ${st.cls}${byMe ? ' mine' : ''}" href="#/course/${encodeURIComponent(i.courseId)}" title="${escapeHtml(tip)}">${byMe ? '★' : st.icon} <strong>${escapeHtml(i.typeCode)}</strong> ${escapeHtml(when)}${i.state === 'certified' && !byMe ? ' <span class="chip-by">' + escapeHtml(i.certifiedBy ? (buddyById(i.certifiedBy) || {}).name || 'autre' : 'non précisé') + '</span>' : ''}</a>`;
+    const ins = dirItemInstructor(i);
+    const byTxt = !ins || byMe ? '' : ins.me ? trText('par vous') : ins.id ? (buddyById(ins.id) || {}).name || trText('autre') : trText('non précisé');
+    return `<a class="cert-chip ${st.cls}${byMe ? ' mine' : ''}" href="#/course/${encodeURIComponent(i.courseId)}" title="${escapeHtml(tip)}">${byMe ? '★' : st.icon} <strong>${escapeHtml(i.typeCode)}</strong> ${escapeHtml(when)}${byTxt ? ' <span class="chip-by" data-no-i18n>' + escapeHtml(byTxt) + '</span>' : ''}</a>`;
   };
   function render() {
     current = sortStudentDirectory(people.filter(p => studentDirMatches(p, dirUi)), dirUi.sort);
@@ -3258,7 +3282,7 @@ async function renderStudentsDirectory() {
   app.querySelector('#dir-csv').addEventListener('click', () => {
     if (!current.length) { toast('Aucun étudiant à exporter', true); return; }
     const cell = v => { v = String(v == null ? '' : v); return /[";\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-    const list = (p, st) => p.items.filter(i => i.state === st).map(i => `${courseTypeLabel(i.typeCode)} (${i.last || i.first || 'sans date'}${st === 'certified' ? ', ' + (i.certifiedByMe ? 'par moi' : (i.certifiedBy ? (buddyById(i.certifiedBy) || {}).name || 'autre' : 'certificateur non précisé')) : ''})`).join(', ');
+    const list = (p, st) => p.items.filter(i => i.state === st).map(i => `${courseTypeLabel(i.typeCode)} (${i.last || i.first || 'sans date'}${st === 'certified' ? ', ' + (i.certifiedByMe ? 'par moi' : (i.certifiedBy ? (buddyById(i.certifiedBy) || {}).name || 'autre' : 'certificateur non précisé')) : ''}${st === 'courseonly' ? ', ' + (i.validatedByMe ? trText('validé par moi') : (i.validatedBy ? tl('validé par {nom}', { nom: (buddyById(i.validatedBy) || {}).name || 'autre' }) : trText('validateur non précisé'))) : ''})`).join(', ');
     const head = ['Nom', 'Prénom', 'Courriel', 'Téléphone', 'Date de naissance', 'Nombre de cours', 'Certifications confirmées', 'À confirmer', 'À venir / en cours', 'Cours seulement', 'Abandon / non admissible', 'Dernier cours', 'Centre du dernier cours'].map(trText);
     const lines = current.map(p => [p.lastName, p.firstName, p.email, p.phone, p.birthDate, p.items.length, list(p, 'certified'), list(p, 'toconfirm'), list(p, 'pending'), list(p, 'courseonly'), list(p, 'dropped'),
       p.lastDate, p.lastCenterId ? centerLabel(p.lastCenterId) : ''].map(cell).join(';'));

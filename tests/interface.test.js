@@ -494,3 +494,22 @@ test('cours seulement : instructeur ayant validé la partie cours', () => {
   assert.equal(dir[0].items[0].state, 'courseonly');
   assert.equal(dir[0].items[0].validatedBy, 'k');
 });
+
+test('annuaire : filtre « Certifié / validé par » couvre les cours seulement', () => {
+  ui.setState({ studentFields: [{ id: 'status', type: 'select', options: [{ value: 'cours', label: 'Cours seulement' }] }],
+    buddies: [{ id: 'me', name: 'Arnaud Lina' }, { id: 'k', name: 'Karim' }], settings: { instructorName: 'Arnaud Lina' } });
+  const courses = [{ id: 'A', typeCode: 'OWD', sessions: [{ date: '2026-05-01' }] }];
+  const records = [
+    { courseId: 'A', folder: 'p', studentId: 'etu_000000000001', firstName: 'Paul', lastName: 'R', status: 'cours', fileTransferred: true, validatingInstructorId: 'k' },
+    { courseId: 'A', folder: 'l', studentId: 'etu_000000000002', firstName: 'Léa', lastName: 'S', status: 'cours', validatingInstructorId: 'me' },
+    { courseId: 'A', folder: 'n', studentId: 'etu_000000000003', firstName: 'Nina', lastName: 'T', status: 'cours' },
+    { courseId: 'A', folder: 'c', studentId: 'etu_000000000004', firstName: 'Cédric', lastName: 'U', certificationConfirmed: true, certifyingInstructorId: 'k' }
+  ];
+  const dir = ui.call('buildStudentDirectory', records, courses);
+  const names = f => dir.filter(p => ui.call('studentDirMatches', p, f)).map(p => p.firstName).sort();
+  assert.deepEqual(names({ state: 'courseonly', by: 'me' }), ['Léa']);
+  assert.deepEqual(names({ state: 'courseonly', by: 'other' }), ['Nina', 'Paul']);
+  assert.deepEqual(names({ state: 'courseonly', by: 'none' }), ['Nina']);
+  assert.deepEqual(names({ by: 'id:k' }), ['Cédric', 'Paul']);
+  assert.deepEqual(names({ state: 'certified', by: 'id:k' }), ['Cédric']);
+});
